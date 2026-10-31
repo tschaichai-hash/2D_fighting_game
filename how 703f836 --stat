@@ -1,0 +1,50 @@
+[1mdiff --cc main.py[m
+[1mindex 17707c2,8c24273..0000000[m
+[1m--- a/main.py[m
+[1m+++ b/main.py[m
+[36m@@@ -13,11 -14,19 +14,21 @@@[m [mdef main()[m
+      clock = pygame.time.Clock()[m
+  [m
+      animations = assets.load_all_animations()[m
+[32m +    background = assets.load_background()[m
+  [m
+[32m+     # ==================== 1. 載入並縮放背景圖片 ====================[m
+[32m+     bg_path = os.path.join("assets", "backgrounds", "bg_stage1.png")[m
+[32m+     try:[m
+[32m+         bg_image = pygame.image.load(bg_path).convert()[m
+[32m+         bg_image = pygame.transform.scale(bg_image, (config.INTERNAL_WIDTH, config.INTERNAL_HEIGHT))[m
+[32m+     except (pygame.error, FileNotFoundError) as e:[m
+[32m+         print(f"找不到背景圖片，請確認路徑: {bg_path}")[m
+[32m+         bg_image = None[m
+[32m+     # ==============================================================[m
+[32m+ [m
+      fighter = Fighter(x=200, y=config.GROUND_Y - config.FIGHTER_HEIGHT)[m
+      show_hitbox = True[m
+[32m +    show_ground_line = config.SHOW_GROUND_LINE[m
+      last_inputs = 0[m
+      running = True[m
+  [m
+[36m@@@ -37,9 -44,17 +48,23 @@@[m
+              print(f"{inputs:06b}")[m
+          last_inputs = inputs[m
+  [m
+[32m++<<<<<<< HEAD[m
+[32m +        render.draw_background(canvas, background)[m
+[32m +        if show_ground_line:[m
+[32m +            pygame.draw.line(canvas, config.GROUND_COLOR, (0, config.GROUND_Y), (config.INTERNAL_WIDTH, config.GROUND_Y), 2)[m
+[32m++=======[m
+[32m+         # ==================== 2. 繪製背景至 canvas ====================[m
+[32m+         # 如果背景圖載入成功，就畫背景；否則保留原本的單色填滿[m
+[32m+         if bg_image:[m
+[32m+             canvas.blit(bg_image, (0, 0))[m
+[32m+         else:[m
+[32m+             canvas.fill(config.BACKGROUND_COLOR)[m
+[32m+ [m
+[32m+         # 注意：如果背景圖已有畫好的地面，下面這行地板線可以視情況保留或註解掉[m
+[32m+         pygame.draw.line(canvas, config.GROUND_COLOR, (0, config.GROUND_Y), (config.INTERNAL_WIDTH, config.GROUND_Y), 2)[m
+[32m+         # ==============================================================[m
+[32m+ [m
+[32m++>>>>>>> 703f836b058a29b85f665fbc34ee8645b0dfbef8[m
+          render.draw_fighter(canvas, animations, fighter)[m
+          if show_hitbox:[m
+              render.draw_hitbox(canvas, fighter)[m
