@@ -41,8 +41,26 @@ def load_animation(path):
 def load_all_animations():
     """回傳 { 動作名稱: {"right": [...], "left": [...], "hold": 每格幀數} }"""
     animations = {}
-    for name, info in config.ANIMATIONS.items():
+    for name, info in config.ANIMATIONS_FILE.items():
         path = os.path.join(BASE_DIR, config.CHARACTER_DIR, info["file"])
         right, left = load_animation(path)
         animations[name] = {"right": right, "left": left, "hold": info["hold"]}
     return animations
+
+def load_background(filename=config.BACKGROUND_FILE):
+    size = (config.INTERNAL_WIDTH, config.INTERNAL_HEIGHT)
+    path = os.path.join(BASE_DIR, config.BACKGROUND_DIR, filename)
+    try:
+        image = pygame.image.load(path).convert()
+    except (pygame.error, FileNotFoundError):
+        print(f"[素材] 找不到或讀不到背景：{path}，改用純色背景")
+        fallback = pygame.Surface(size)
+        fallback.fill(config.BACKGROUND_COLOR)
+        return fallback
+ 
+    if image.get_size() != size:
+        w, h = image.get_size()
+        if w * config.INTERNAL_HEIGHT != h * config.INTERNAL_WIDTH:
+            print(f"[素材] 背景 {w}x{h} 不是 16:9，縮放後會變形，建議請組員重新裁切")
+        image = pygame.transform.scale(image, size)
+    return image

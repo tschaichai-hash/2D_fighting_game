@@ -1,6 +1,9 @@
 import pygame
 import config
 
+def draw_background(canvas, background):
+    canvas.blit(background, (0, 0))
+
 
 def draw_fighter(canvas, animations, fighter):
     anim = animations.get(fighter.action) or animations["idle"]

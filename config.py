@@ -28,7 +28,7 @@ SPRITE_ANCHOR_Y = 60
 
 CHARACTER_DIR = "asset/character"
 
-ANIMATIONS = {
+ANIMATIONS_FILE = {
     "idle":    {"file": "Soldier_Idle.png",    "hold": 8},
     "walk":    {"file": "Soldier_Walk.png",    "hold": 5},
     "attack1": {"file": "Soldier_Attack01.png", "hold": 4},
@@ -38,4 +38,9 @@ ANIMATIONS = {
     "death":   {"file": "Soldier_Death.png",   "hold": 8},
 }
 
+BACKGROUND_DIR = "asset/background"
+
+BACKGROUND_FILE = "bg_stage1.png"
+
+SHOW_GROUND_LINE = True  
 DEBUG_INPUT = False
