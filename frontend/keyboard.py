@@ -6,15 +6,15 @@ import config
 
 # 旗標 -> 鍵盤按鍵。要改按鍵、做 2P、做設定畫面，都只動這張表。
 KEY_MAP_P1 = {
-    config.INPUT_LEFT:   pygame.K_LEFT,
-    config.INPUT_RIGHT:  pygame.K_RIGHT,
-    config.INPUT_UP:     pygame.K_UP,
-    config.INPUT_DOWN:   pygame.K_DOWN,
+    config.INPUT_LEFT:   pygame.K_a,
+    config.INPUT_RIGHT:  pygame.K_d,
+    config.INPUT_UP:     pygame.K_w,
+    config.INPUT_DOWN:   pygame.K_s,
     config.INPUT_PUNCH:  pygame.K_j,
     config.INPUT_KICK:   pygame.K_k,
-    config.INPUT_SKILL1: pygame.K_1,
-    config.INPUT_SKILL2: pygame.K_2,
-    config.INPUT_SKILL3: pygame.K_3,
+    config.INPUT_SKILL1: pygame.K_q,
+    config.INPUT_SKILL2: pygame.K_e,
+    config.INPUT_SKILL3: pygame.K_r,
 }
 
 

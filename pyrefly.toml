@@ -1,0 +1,13 @@
+[tool.pyrefly]
+python-interpreter-path = "C:/Users/swcho/AppData/Local/Programs/Python/Python315/python.exe"
+search-path = [
+    "."
+]
+ignore-missing-imports = [
+    "pygame",
+    "pygame.*"
+]
+
+[errors]
+missing-import = "ignore"
+
