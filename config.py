@@ -10,20 +10,32 @@ GROUND_COLOR = (255, 255, 255)
 FIGHTER_COLOR = (255, 0, 0)      # 找不到素材時用來代替角色的色塊
 HITBOX_COLOR = (255, 60, 60)     # 角色判定框（F1）
 ATTACK_BOX_COLOR = (255, 220, 0) # 攻擊判定框（F1）
-P2_TINT = (140, 170, 255)        # P2 的染色（RGB 相乘），讓兩個士兵好分辨
 
-# ===== 角色（判定框，不等於圖片大小）=====
-FIGHTER_WIDTH = 50
-FIGHTER_HEIGHT = 105
-MOVE_SPEED = 6                   # 每一幀移動幾 px（整數）
 FACING_RIGHT = 1
 FACING_LEFT = -1
 
-MAX_HEALTH = 100
-MAX_ENERGY = 100
-# 衝能自動回復：每 ENERGY_REGEN_INTERVAL 幀回 ENERGY_REGEN_AMOUNT 點（6 幀 +1 = 每秒 +10）
+# ===== 物理 =====
+GRAVITY = 1                      # 每幀往下加速多少（整數）
+JUMP_SPEED = -19                 # 起跳瞬間的向上速度（負數 = 往上）。約跳 170 px 高、空中約 0.6 秒
+
+# ===== 防禦 =====
+# 按「遠離對手的方向」時，若剛好被打到就算防禦成立：不扣血、不能動 BLOCKSTUN_FRAMES 幀、出現盾牌。
+# 沒被打到時，往後走就只是普通的後退。
+BLOCKSTUN_FRAMES = 14
+BLOCK_CHIP_PCT = 0               # 防禦成立時仍會受到的傷害（%）。0 = 完全免傷；想要「擦傷」可以設 10~20
+SHIELD_FILE = "assets/effects/Shield.png"
+SHIELD_FRAME = (14, 26)          # 盾牌圖每一格的大小（像素），圖是橫向 3 格：衝擊、穩定、消散
+SHIELD_SCALE = 5
+
+# ===== 衝能（只有 uses_energy = True 的角色才有）=====
+# 每 ENERGY_REGEN_INTERVAL 幀回 ENERGY_REGEN_AMOUNT 點（6 幀 +1 = 每秒 +10）
 ENERGY_REGEN_INTERVAL = 6
 ENERGY_REGEN_AMOUNT = 1
+
+# ===== 隨機（AI 用）=====
+# 遊戲邏輯不能用 random 模組，所以自己做一個「有種子」的亂數，種子存在遊戲狀態裡。
+# 同樣的種子 + 同樣的輸入 = 同樣的結果，回放才對得起來。
+RNG_SEED = 20261121
 
 # ===== 輸入旗標（bitmask）=====
 # 每個按鍵佔一個位元。順序一旦決定就不要改，之後回放檔會依賴它。
@@ -37,58 +49,111 @@ INPUT_SKILL1 = 1 << 6
 INPUT_SKILL2 = 1 << 7
 INPUT_SKILL3 = 1 << 8
 
-# ===== 動畫素材 =====
-SPRITE_SCALE = 5                 # 整數倍放大（最近鄰，像素風不會糊）
-SPRITE_FRAME_SIZE = 100          # 這包素材每格 100x100
-# 錨點：單格裡「腳底中央」的位置（用 sprite_viewer.py 量到的：腳底 y=60，身體中心 x=49）
-SPRITE_ANCHOR_X = 49
-SPRITE_ANCHOR_Y = 60
+# =====================================================================
+# 角色資料：每個角色一份，邏輯層和畫面層都從這裡讀
+# =====================================================================
+# dir / frame_size / scale / anchor   素材資料夾、每格大小、放大倍率、錨點（單格裡「腳底中央」的像素位置）
+# hitbox          (寬, 高) 判定框，不等於圖片大小
+# max_health / uses_energy / max_energy
+# move_speed      每幀移動 px（整數）
+# can_jump / can_block / super_armor   super_armor = 出招中被打到只扣血，不會被打斷
+# animations      file 檔名 / frames 格數 / hold 每格停幾幀 / loop False = 播到最後一格就停住
+# skills          cooldown 秒、cost 衝能、damage 傷害；melee 看 reach（斬擊多伸出幾 px）和 active_frames
+#                 （有判定的「圖片格」範圍 [開始, 結束)）；ranged 看 release_frame（第幾格放出）和 projectile
+CHARACTERS = {
+    "soldier": {
+        "dir": "assets/characters",
+        "frame_size": 100, "scale": 5, "anchor": (49, 60),
+        "hitbox": (50, 105),
+        "max_health": 100, "uses_energy": True, "max_energy": 100,
+        "move_speed": 6,
+        "can_jump": True, "can_block": True, "super_armor": False,
+        "animations": {
+            "idle":    {"file": "Soldier_Idle.png",     "frames": 6, "hold": 8},
+            "walk":    {"file": "Soldier_Walk.png",     "frames": 8, "hold": 5},
+            "attack1": {"file": "Soldier_Attack01.png", "frames": 6, "hold": 4, "loop": False},
+            "attack2": {"file": "Soldier_Attack02.png", "frames": 6, "hold": 4, "loop": False},
+            "attack3": {"file": "Soldier_Attack03.png", "frames": 9, "hold": 4, "loop": False},
+            "hurt":    {"file": "Soldier_Hurt.png",     "frames": 4, "hold": 6, "loop": False},
+            "death":   {"file": "Soldier_Death.png",    "frames": 4, "hold": 8, "loop": False},
+        },
+        "skill_order": ("attack1", "attack2", "attack3"),
+        "skills": {
+            "attack1": {"input": INPUT_SKILL1, "type": "melee", "cooldown": 3, "cost": 25,
+                        "damage": 8, "active_frames": (3, 5), "reach": 80},
+            "attack2": {"input": INPUT_SKILL2, "type": "melee", "cooldown": 7, "cost": 50,
+                        "damage": 18, "active_frames": (3, 6), "reach": 80},
+            # 弓箭：命中後變成持續傷害，持續秒數 = damage // dot_per_second（24 // 6 = 4 秒）
+            "attack3": {"input": INPUT_SKILL3, "type": "ranged", "cooldown": 10, "cost": 75,
+                        "damage": 24, "dot_per_second": 6, "release_frame": 7,
+                        "projectile": {"style": "arrow", "speed": 16, "length": 50, "height": 10,
+                                       "y_above_foot": 50, "spawn_offset": 65, "color": (235, 225, 190)}},
+        },
+    },
 
-# 素材資料夾（相對於專案根目錄）。要和你實際的資料夾名稱一致（asset 或 assets）
-CHARACTER_DIR = "assets/characters"
-
-# 每個動作：
-#   file   檔名
-#   frames 圖片的格數（載入時會檢查，不一致會警告；邏輯層也用它算動作長度）
-#   hold   每一格停幾「幀」（60 FPS 下，hold=4 代表一格 4/60 秒）
-#   loop   False = 播到最後一格就停住（預設 True）
-ANIMATIONS = {
-    "idle":    {"file": "Soldier_Idle.png",     "frames": 6, "hold": 8},
-    "walk":    {"file": "Soldier_Walk.png",     "frames": 8, "hold": 5},
-    "attack1": {"file": "Soldier_Attack01.png", "frames": 6, "hold": 4, "loop": False},
-    "attack2": {"file": "Soldier_Attack02.png", "frames": 6, "hold": 4, "loop": False},
-    "attack3": {"file": "Soldier_Attack03.png", "frames": 9, "hold": 4, "loop": False},
-    "hurt":    {"file": "Soldier_Hurt.png",     "frames": 4, "hold": 6, "loop": False},
-    "death":   {"file": "Soldier_Death.png",    "frames": 4, "hold": 8, "loop": False},
+    "boss": {
+        "dir": "assets/characters",
+        "frame_size": 100, "scale": 9, "anchor": (52, 57),
+        "hitbox": (160, 135),
+        "max_health": 300, "uses_energy": False, "max_energy": 0,   # 血量實際值由難度決定
+        "move_speed": 4,                                            # 實際速度 = move_speed x 難度的 speed_pct
+        "can_jump": False, "can_block": False, "super_armor": True,
+        "ai": {"melee": "attack1", "ranged": "attack2"},            # AI 用哪個技能當近戰、哪個當遠程
+        "animations": {
+            "idle":    {"file": "Blood_Monster_A_Idle.png",    "frames": 6, "hold": 8},
+            "walk":    {"file": "Blood_Monster_A_Walk.png",    "frames": 8, "hold": 6},
+            "attack1": {"file": "Blood_Monster_A_Attack01.png", "frames": 8, "hold": 6, "loop": False},
+            "attack2": {"file": "Blood_Monster_A_Attack02.png", "frames": 8, "hold": 6, "loop": False},
+            "hurt":    {"file": "Blood_Monster_A_Hurt.png",    "frames": 4, "hold": 4, "loop": False},
+            "death":   {"file": "Blood_Monster_A_Death.png",   "frames": 4, "hold": 10, "loop": False},
+        },
+        "skill_order": ("attack1", "attack2"),
+        "skills": {
+            # 月牙斬：第 4~5 格有判定。圖上的弧線很高（約 225 px），所以判定框也加高，跳起來也會被打到
+            "attack1": {"input": INPUT_SKILL1, "type": "melee", "cooldown": 2.5, "cost": 0,
+                        "damage": 12, "active_frames": (4, 6), "reach": 90, "height": 225},
+            # 地面衝擊波：第 5 格放出，貼地往前飛，要跳起來閃或按後防禦
+            "attack2": {"input": INPUT_SKILL2, "type": "ranged", "cooldown": 6, "cost": 0,
+                        "damage": 15, "release_frame": 5,
+                        "projectile": {"style": "wave", "speed": 8, "length": 80, "height": 60,
+                                       "y_above_foot": 30, "spawn_offset": 150, "color": (200, 40, 70)}},
+        },
+    },
 }
 
-# ===== 技能 =====
-# 順序決定冷卻陣列的索引，也決定同時按多個技能鍵時誰優先（前面的優先）
-SKILL_ORDER = ("attack1", "attack2", "attack3")
-
-# cooldown       冷卻秒數（可以是小數）
-# cost           消耗衝能（點，總量 100）
-# damage         傷害（attack3 是「總傷害」，見 dot_per_second）
-# active_frames  有判定的「圖片格」範圍 [開始, 結束)，不是幀數；邏輯會乘上 hold
-# reach          斬擊從角色判定框往面向方向多伸出幾 px（依圖片量測：揮砍弧線約多伸出 16 個像素 x 5 倍）
-# release_frame  弓箭在第幾格放出箭
-# dot_per_second 每秒持續傷害；持續秒數 = damage // dot_per_second（24 // 6 = 4 秒）
-SKILLS = {
-    "attack1": {"input": INPUT_SKILL1, "type": "melee", "cooldown": 3,  "cost": 25,
-                "damage": 8,  "active_frames": (3, 5), "reach": 80},
-    "attack2": {"input": INPUT_SKILL2, "type": "melee", "cooldown": 7,  "cost": 50,
-                "damage": 18, "active_frames": (3, 6), "reach": 80},
-    "attack3": {"input": INPUT_SKILL3, "type": "ranged", "cooldown": 10, "cost": 75,
-                "damage": 24, "dot_per_second": 6, "release_frame": 7},
+# =====================================================================
+# 難度：只改參數，不用改程式。按 F3~F6 切換（會重新開始）
+# =====================================================================
+# 數值（會改變 Boss 本身）
+#   boss_health      Boss 血量
+#   damage_pct       Boss 傷害倍率（100 = 原本）
+#   speed_pct        Boss 移動速度倍率
+#   cooldown_pct     Boss 技能冷卻倍率（越小越頻繁）
+# AI 行為
+#   start_delay      開場先發呆幾幀
+#   think_interval   每幾幀重新決定一次要做什麼（越小越靈敏）
+#   *_weight         各種選擇的權重（越大越常選；0 = 永遠不選）
+#   ranged_min_dist  距離超過這個值才會考慮放遠程技能
+DEFAULT_DIFFICULTY = "normal"
+DIFFICULTY_ORDER = ("easy", "normal", "hard", "extreme")
+DIFFICULTIES = {
+    "easy":    {"name": "EASY",    "boss_health": 200, "damage_pct": 70,  "speed_pct": 60,  "cooldown_pct": 160,
+                "start_delay": 120, "think_interval": 45, "attack_weight": 40,  "ranged_weight": 20,
+                "approach_weight": 50, "retreat_weight": 15, "idle_weight": 40,
+                "ranged_min_dist": 350},
+    "normal":  {"name": "NORMAL",  "boss_health": 300, "damage_pct": 100, "speed_pct": 100, "cooldown_pct": 100,
+                "start_delay": 90,  "think_interval": 30, "attack_weight": 60,  "ranged_weight": 30,
+                "approach_weight": 60, "retreat_weight": 10, "idle_weight": 20,
+                "ranged_min_dist": 300},
+    "hard":    {"name": "HARD",    "boss_health": 400, "damage_pct": 125, "speed_pct": 125, "cooldown_pct": 70,
+                "start_delay": 45,  "think_interval": 18, "attack_weight": 80,  "ranged_weight": 40,
+                "approach_weight": 70, "retreat_weight": 5,  "idle_weight": 8,
+                "ranged_min_dist": 250},
+    "extreme": {"name": "EXTREME", "boss_health": 500, "damage_pct": 160, "speed_pct": 150, "cooldown_pct": 50,
+                "start_delay": 20,  "think_interval": 8,  "attack_weight": 100, "ranged_weight": 50,
+                "approach_weight": 80, "retreat_weight": 0,  "idle_weight": 0,
+                "ranged_min_dist": 200},
 }
-
-# ===== 弓箭 =====
-ARROW_SPEED = 16                 # 每幀飛行 px
-ARROW_LENGTH = 50                # 箭的長度（判定框寬）
-ARROW_HEIGHT = 10                # 箭的判定框高度
-ARROW_SPRITE_Y = 50              # 放箭那一格裡，箭所在的像素列（量測得到）
-ARROW_SPAWN_OFFSET = 65          # 箭尾距離角色中心的水平距離（13 個像素 x 5）
-ARROW_COLOR = (235, 225, 190)
 
 # ===== 背景 =====
 BACKGROUND_DIR = "assets/backgrounds"    # 要和你實際的資料夾名稱一致（asset 或 assets）
