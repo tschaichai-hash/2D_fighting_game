@@ -16,6 +16,7 @@ def main():
         assets.load_all_animations("soldier"),  # 玩家（P1）
         assets.load_all_animations("boss"),     # Boss（AI）
     )
+    shield_frames = assets.load_shield()
     background = assets.load_background()
     font = pygame.font.Font(None, 22)
     font_big = pygame.font.Font(None, 90)
@@ -74,6 +75,9 @@ def main():
             )
         for i, fighter in enumerate(state.fighters):
             render.draw_fighter(canvas, animations[i], fighter)
+        for i, fighter in enumerate(state.fighters):
+            render.draw_fighter(canvas, animations[i], fighter)
+            render.draw_shield(canvas, shield_frames, fighter)
         for proj in state.projectiles:
             render.draw_projectile(canvas, state.fighters, proj)
         if show_hitbox:

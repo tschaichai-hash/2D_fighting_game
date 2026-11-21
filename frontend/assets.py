@@ -106,3 +106,27 @@ def load_background(filename=config.BACKGROUND_FILE):
             print(f"[素材] 背景 {w}x{h} 不是 16:9，縮放後會變形，建議請組員重新裁切")
         image = pygame.transform.scale(image, size)   # 只在載入時縮放一次
     return image
+
+def load_shield():
+    """載入盾牌特效橫向 3 格，回傳 (朝右格串列, 朝左格串列) 或 None。"""
+    fw, fh = config.SHIELD_FRAME
+    scale = config.SHIELD_SCALE
+    path = os.path.join(BASE_DIR, config.SHIELD_FILE)
+    try:
+        sheet = pygame.image.load(path).convert_alpha()
+    except (pygame.error, FileNotFoundError):
+        print(f"[素材] 找不到或讀不到盾牌：{path}")
+        return None
+
+    count = sheet.get_width() // fw
+    if count == 0 or sheet.get_height() < fh:
+        print(f"[素材] 盾牌尺寸不符（至少 {fw}x{fh}）：{path}")
+        return None
+
+    right, left = [], []
+    for i in range(min(count, 3)):
+        frame = sheet.subsurface(pygame.Rect(i * fw, 0, fw, fh))
+        big = pygame.transform.scale(frame, (fw * scale, fh * scale))
+        right.append(big)
+        left.append(pygame.transform.flip(big, True, False))
+    return right, left

@@ -179,3 +179,27 @@ def draw_ko(canvas, font_big, font, state):
         canvas.blit(ko, ko.get_rect(center=(config.INTERNAL_WIDTH // 2, 230)))
         hint = font.render("press R to restart", True, (240, 240, 240))
         canvas.blit(hint, hint.get_rect(center=(config.INTERNAL_WIDTH // 2, 275)))
+
+def draw_shield(canvas, shield_frames, fighter):
+    """防禦硬直期間在角色前方繪製盾牌特效。"""
+    if not shield_frames or fighter.action != "block":
+        return
+
+    right_frames, left_frames = shield_frames
+    frames = left_frames if fighter.facing == config.FACING_LEFT else right_frames
+    if not frames:
+        return
+
+    total_stun = max(1, config.BLOCKSTUN_FRAMES)
+    progress = min(fighter.action_frame / total_stun, 0.999)
+    idx = min(len(frames) - 1, int(progress * len(frames)))
+    img = frames[idx]
+
+    hb_w, hb_h = hitbox_size(fighter)
+    center_x = fighter.x + hb_w // 2
+    center_y = fighter.y + hb_h // 2
+
+    # 盾牌放在角色面向側前方一點的位置
+    offset_x = (hb_w // 2 + img.get_width() // 2 - 6) * fighter.facing
+    rect = img.get_rect(center=(center_x + offset_x, center_y))
+    canvas.blit(img, rect)
