@@ -73,8 +73,8 @@ INPUT_SKILL3 = 1 << 8
 CHARACTERS: dict[str, dict[str, Any]] = {
     "soldier": {
         "dir": "assets/characters",
-        "frame_size": 100, "scale": 5, "anchor": (49, 60),
-        "hitbox": (50, 105),
+        "frame_size": 100, "scale": 5, "anchor": (49, 57),
+        "hitbox": (75, 95),
         "max_health": 100, "uses_energy": True, "max_energy": 100,
         "move_speed": 6,
         "can_jump": True, "can_block": True, "super_armor": False,
@@ -106,8 +106,8 @@ CHARACTERS: dict[str, dict[str, Any]] = {
 
     "boss": {
         "dir": "assets/characters",
-        "frame_size": 100, "scale": 9, "anchor": (52, 57),
-        "hitbox": (160, 135),
+        "frame_size": 100, "scale": 9, "anchor": (51, 57),
+        "hitbox": (180, 135),
         "max_health": 300, "uses_energy": False, "max_energy": 0,   # 血量實際值由難度決定
         "move_speed": 4,                                            # 實際速度 = move_speed x 難度的 speed_pct
         "can_jump": False, "can_block": False, "super_armor": True,
@@ -130,6 +130,31 @@ CHARACTERS: dict[str, dict[str, Any]] = {
                         "damage": 15, "release_frame": 5,
                         "projectile": {"style": "wave", "speed": 8, "length": 80, "height": 60,
                                        "y_above_foot": 30, "spawn_offset": 150, "color": (200, 40, 70)}},
+        },
+    },
+
+    "demon": {
+        "dir": "assets/characters",
+        "frame_size": 100, "scale": 8, "anchor": (50, 56),
+        "hitbox": (110, 100),
+        "max_health": 300, "uses_energy": False, "max_energy": 0,
+        "move_speed": 4,
+        "can_jump": False, "can_block": False, "super_armor": True,
+        "ai": {"melee": "attack1", "ranged": "attack2"},
+        "animations": {
+            "idle":    {"file": "Demon_A_Idle.png",     "frames": 6, "hold": 8},
+            "walk":    {"file": "Demon_A_Walk.png",     "frames": 8, "hold": 6},
+            "attack1": {"file": "Demon_A_Attack01.png", "frames": 7, "hold": 5, "loop": False},
+            "attack2": {"file": "Demon_A_Attack02.png", "frames": 7, "hold": 5, "loop": False},
+            "hurt":    {"file": "Demon_A_Hurt.png",     "frames": 4, "hold": 4, "loop": False},
+            "death":   {"file": "Demon_A_Death.png",    "frames": 4, "hold": 10, "loop": False},
+        },
+        "skill_order": ("attack1", "attack2"),
+        "skills": {
+            "attack1": {"input": INPUT_SKILL1, "type": "melee", "cooldown": 2.5, "cost": 0,
+                        "damage": 12, "active_frames": (4, 6), "reach": 80},
+            "attack2": {"input": INPUT_SKILL2, "type": "melee", "cooldown": 4.5, "cost": 0,
+                        "damage": 18, "active_frames": (3, 5), "reach": 90},
         },
     },
 }
