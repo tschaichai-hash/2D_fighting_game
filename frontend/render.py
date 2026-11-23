@@ -152,10 +152,11 @@ def draw_hud(canvas, font, state, skill_labels):
         if f.dot_frames_left > 0:
             _text(canvas, font, "DOT", (x + BAR_W - 34 if right else x + 260, 64), DOT_COLOR)
 
-        count = len(cfg["skill_order"])
-        boxes_w = count * 52 + max(0, count - 1) * 8
-        row_labels = skill_labels[i] if i < len(skill_labels) else tuple(str(n + 1) for n in range(count))
-        _draw_skill_boxes(canvas, font, f, x + BAR_W - boxes_w if right else x, 88, row_labels)
+        if i != state.ai_index:
+            count = len(cfg["skill_order"])
+            boxes_w = count * 52 + max(0, count - 1) * 8
+            row_labels = skill_labels[i] if i < len(skill_labels) else tuple(str(n + 1) for n in range(count))
+            _draw_skill_boxes(canvas, font, f, x + BAR_W - boxes_w if right else x, 88, row_labels)
 
     _text(
         canvas,
@@ -167,7 +168,7 @@ def draw_hud(canvas, font, state, skill_labels):
     _text(
         canvas,
         font,
-        "F1: hitbox | F2: ground line | F3~F6: difficulty | R: restart | ESC: quit",
+        "F1: hitbox | F2: ground line | M / ESC: difficulty menu | R: restart",
         (20, 516),
         (200, 200, 210),
     )
@@ -177,8 +178,111 @@ def draw_ko(canvas, font_big, font, state):
     if any(f.action == "death" for f in state.fighters):
         ko = font_big.render("KO", True, (255, 230, 90))
         canvas.blit(ko, ko.get_rect(center=(config.INTERNAL_WIDTH // 2, 230)))
-        hint = font.render("press R to restart", True, (240, 240, 240))
+        hint = font.render("press R to restart  |  press M or ESC for difficulty menu", True, (240, 240, 240))
         canvas.blit(hint, hint.get_rect(center=(config.INTERNAL_WIDTH // 2, 275)))
+
+
+def draw_countdown(canvas, font_countdown, countdown_frames):
+    """開戰前在畫面中央顯示白色的 3、2、1 倒數。"""
+    if countdown_frames <= 0:
+        return
+    number = (countdown_frames + config.FPS - 1) // config.FPS
+    text = str(number)
+    center = (config.INTERNAL_WIDTH // 2, config.INTERNAL_HEIGHT // 2 - 20)
+    # 深色微陰影讓白色數字在淺色背景上也清晰醒目
+    shadow = font_countdown.render(text, True, (20, 20, 30))
+    canvas.blit(shadow, shadow.get_rect(center=(center[0] + 6, center[1] + 6)))
+    surf = font_countdown.render(text, True, (255, 255, 255))
+    canvas.blit(surf, surf.get_rect(center=center))
+
+
+# ---------------------------------------------------------------- 難度選單
+DIFF_COLORS = {
+    "easy":    (90, 200, 120),
+    "normal":  (90, 165, 255),
+    "hard":    (245, 165, 65),
+    "extreme": (235, 75, 75),
+}
+
+
+def get_menu_option_rects():
+    """回傳每個難度選項按鈕的 (difficulty_key, pygame.Rect) 串列，供繪圖與滑鼠點擊共用。"""
+    btn_w, btn_h = 380, 54
+    gap = 14
+    count = len(config.DIFFICULTY_ORDER)
+    total_h = count * btn_h + max(0, count - 1) * gap
+    start_y = (config.INTERNAL_HEIGHT - total_h) // 2 + 20
+    x = (config.INTERNAL_WIDTH - btn_w) // 2
+
+    rects = []
+    for i, key in enumerate(config.DIFFICULTY_ORDER):
+        y = start_y + i * (btn_h + gap)
+        rects.append((key, pygame.Rect(x, y, btn_w, btn_h)))
+    return rects
+
+
+def draw_difficulty_menu(canvas, font_title, font_option, font_small, selected_index, current_difficulty):
+    """繪製半透明遮罩與難度選擇選單。"""
+    overlay = pygame.Surface((config.INTERNAL_WIDTH, config.INTERNAL_HEIGHT), pygame.SRCALPHA)
+    overlay.fill((10, 12, 18, 205))
+    canvas.blit(overlay, (0, 0))
+
+    cx = config.INTERNAL_WIDTH // 2
+
+    # 選單外框面板
+    panel_rect = pygame.Rect(0, 0, 480, 430)
+    panel_rect.center = (cx, config.INTERNAL_HEIGHT // 2 + 5)
+    pygame.draw.rect(canvas, (24, 26, 36), panel_rect, border_radius=12)
+    pygame.draw.rect(canvas, (90, 95, 115), panel_rect, 2, border_radius=12)
+
+    # 標題與副標題
+    title_surf = font_title.render("SELECT DIFFICULTY", True, (255, 225, 100))
+    canvas.blit(title_surf, title_surf.get_rect(center=(cx, panel_rect.top + 48)))
+
+    sub_surf = font_small.render("Choose Boss difficulty to start battle", True, (180, 185, 200))
+    canvas.blit(sub_surf, sub_surf.get_rect(center=(cx, panel_rect.top + 82)))
+
+    # 難度按鈕
+    for i, (key, rect) in enumerate(get_menu_option_rects()):
+        info = config.DIFFICULTIES.get(key, {})
+        name = info.get("name", key.upper())
+        accent = DIFF_COLORS.get(key, (200, 200, 200))
+        is_selected = (i == selected_index)
+
+        bg_color = (48, 54, 74) if is_selected else (34, 37, 48)
+        border_color = accent if is_selected else (75, 80, 96)
+        border_w = 3 if is_selected else 1
+
+        pygame.draw.rect(canvas, bg_color, rect, border_radius=8)
+        pygame.draw.rect(canvas, border_color, rect, border_w, border_radius=8)
+
+        # 左側難度名稱（選中時加上箭頭指示）
+        prefix = "> " if is_selected else "  "
+        name_color = accent if is_selected else (220, 220, 230)
+        name_surf = font_option.render(f"{prefix}{name}", True, name_color)
+        canvas.blit(name_surf, (rect.x + 16, rect.y + 10))
+
+        # 若為目前進行中的難度，標註 CURRENT
+        if key == current_difficulty:
+            tag_surf = font_small.render("ACTIVE", True, (150, 210, 160))
+            canvas.blit(tag_surf, (rect.right - tag_surf.get_width() - 16, rect.y + 10))
+
+        # 下方簡要數值預覽
+        hp = info.get("boss_health", 300)
+        dmg = info.get("damage_pct", 100)
+        spd = info.get("speed_pct", 100)
+        stats_text = f"Boss HP: {hp}   |   DMG: {dmg}%   |   SPD: {spd}%"
+        stats_color = (215, 220, 235) if is_selected else (145, 150, 165)
+        stats_surf = font_small.render(stats_text, True, stats_color)
+        canvas.blit(stats_surf, (rect.x + 32, rect.y + 33))
+
+    # 底部操作提示
+    hint_surf = font_small.render(
+        "W/S or Up/Down: Select  |  Enter/Space or Click: Start  |  ESC: Quit",
+        True,
+        (170, 175, 190),
+    )
+    canvas.blit(hint_surf, hint_surf.get_rect(center=(cx, panel_rect.bottom - 22)))
 
 def draw_shield(canvas, shield_frames, fighter):
     """防禦硬直期間在角色前方繪製盾牌特效。"""

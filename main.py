@@ -19,49 +19,85 @@ def main():
     shield_frames = assets.load_shield()
     background = assets.load_background()
     font = pygame.font.Font(None, 22)
+    font_menu_option = pygame.font.Font(None, 28)
+    font_menu_title = pygame.font.Font(None, 46)
     font_big = pygame.font.Font(None, 90)
+    font_countdown = pygame.font.Font(None, 270)
 
     difficulty = config.DEFAULT_DIFFICULTY
     state = step.new_game(difficulty=difficulty)
+    countdown_frames = 0                         # 開戰倒數剩餘幀數（3, 2, 1）
+
+    in_menu = True                               # 開場先進入難度選單
+    menu_index = (
+        config.DIFFICULTY_ORDER.index(difficulty)
+        if difficulty in config.DIFFICULTY_ORDER
+        else 0
+    )
 
     show_hitbox = True                           # 按 F1 開關
     show_ground_line = config.SHOW_GROUND_LINE   # 按 F2 開關
     last_input = 0                               # 只在除錯輸出用
     running = True
 
-    diff_keys = {
-        pygame.K_F3: 0,
-        pygame.K_F4: 1,
-        pygame.K_F5: 2,
-        pygame.K_F6: 3,
-    }
-
     while running:
-        # 1. 事件（一次性的事：關視窗、ESC、F1、F2、F3~F6 切難度、R 重開）
+        # 1. 事件（視窗關閉、選單操作、F1/F2 除錯、M/ESC 返回選單、R 重開）
         for event in pygame.event.get():
-            if event.type == pygame.QUIT or (
-                event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE
-            ):
+            if event.type == pygame.QUIT:
                 running = False
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_F1:
                 show_hitbox = not show_hitbox
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_F2:
                 show_ground_line = not show_ground_line
-            elif event.type == pygame.KEYDOWN and event.key in diff_keys:
-                idx = diff_keys[event.key]
-                if idx < len(config.DIFFICULTY_ORDER):
-                    difficulty = config.DIFFICULTY_ORDER[idx]
-                    state = step.new_game(difficulty=difficulty)
-            elif event.type == pygame.KEYDOWN and event.key == pygame.K_r:
-                state = step.new_game(difficulty=difficulty)
+            elif in_menu:
+                if event.type == pygame.KEYDOWN:
+                    if event.key == pygame.K_ESCAPE:
+                        running = False
+                    elif event.key in (pygame.K_UP, pygame.K_w):
+                        menu_index = (menu_index - 1) % len(config.DIFFICULTY_ORDER)
+                    elif event.key in (pygame.K_DOWN, pygame.K_s):
+                        menu_index = (menu_index + 1) % len(config.DIFFICULTY_ORDER)
+                    elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                        difficulty = config.DIFFICULTY_ORDER[menu_index]
+                        state = step.new_game(difficulty=difficulty)
+                        countdown_frames = config.COUNTDOWN_SECONDS * config.FPS
+                        in_menu = False
+                elif event.type == pygame.MOUSEMOTION:
+                    for i, (_, rect) in enumerate(render.get_menu_option_rects()):
+                        if rect.collidepoint(event.pos):
+                            menu_index = i
+                            break
+                elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    for i, (key, rect) in enumerate(render.get_menu_option_rects()):
+                        if rect.collidepoint(event.pos):
+                            menu_index = i
+                            difficulty = key
+                            state = step.new_game(difficulty=difficulty)
+                            countdown_frames = config.COUNTDOWN_SECONDS * config.FPS
+                            in_menu = False
+                            break
+            else:
+                if event.type == pygame.KEYDOWN:
+                    if event.key in (pygame.K_ESCAPE, pygame.K_m, pygame.K_TAB):
+                        if difficulty in config.DIFFICULTY_ORDER:
+                            menu_index = config.DIFFICULTY_ORDER.index(difficulty)
+                        in_menu = True
+                    elif event.key == pygame.K_r:
+                        state = step.new_game(difficulty=difficulty)
+                        countdown_frames = config.COUNTDOWN_SECONDS * config.FPS
 
-        # 2. 讀玩家輸入 + 交由 step_vs_ai 推進一幀
-        player_input = keyboard.read_input(keyboard.KEY_MAP_P1)
-        state = step.step_vs_ai(state, player_input)
+        # 2. 非選單狀態才推進遊戲幀（倒數期間只播待機動畫，雙方不能移動或出招）
+        if not in_menu:
+            if countdown_frames > 0:
+                countdown_frames -= 1
+                state = step.step_game(state, (0,) * len(state.fighters))
+            else:
+                player_input = keyboard.read_input(keyboard.KEY_MAP_P1)
+                state = step.step_vs_ai(state, player_input)
 
-        if config.DEBUG_INPUT and player_input != last_input:
-            print(f"P1 {player_input:09b}")
-        last_input = player_input
+                if config.DEBUG_INPUT and player_input != last_input:
+                    print(f"P1 {player_input:09b}")
+                last_input = player_input
 
         # 3. 繪圖（只讀狀態，不改狀態）
         render.draw_background(canvas, background)
@@ -75,8 +111,6 @@ def main():
             )
         for i, fighter in enumerate(state.fighters):
             render.draw_fighter(canvas, animations[i], fighter)
-        for i, fighter in enumerate(state.fighters):
-            render.draw_fighter(canvas, animations[i], fighter)
             render.draw_shield(canvas, shield_frames, fighter)
         for proj in state.projectiles:
             render.draw_projectile(canvas, state.fighters, proj)
@@ -88,6 +122,17 @@ def main():
                 render.draw_projectile_hitbox(canvas, state.fighters, proj)
         render.draw_hud(canvas, font, state, keyboard.SKILL_LABELS)
         render.draw_ko(canvas, font_big, font, state)
+        if not in_menu and countdown_frames > 0:
+            render.draw_countdown(canvas, font_countdown, countdown_frames)
+        if in_menu:
+            render.draw_difficulty_menu(
+                canvas,
+                font_menu_title,
+                font_menu_option,
+                font,
+                menu_index,
+                difficulty,
+            )
 
         window.blit(canvas, (0, 0))
         pygame.display.flip()
