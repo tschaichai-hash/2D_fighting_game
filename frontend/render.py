@@ -197,7 +197,7 @@ def draw_hud(canvas, font, state, skill_labels):
     _text(
         canvas,
         font,
-        "F1: hitbox | F2: ground line | M / ESC: difficulty menu | R: restart",
+        "F1: hitbox | F2: ground | H: tutorial | M / ESC: difficulty menu | R: restart",
         (20, 516),
         (200, 200, 210),
     )
@@ -312,6 +312,102 @@ def draw_difficulty_menu(canvas, font_title, font_option, font_small, selected_i
         (170, 175, 190),
     )
     canvas.blit(hint_surf, hint_surf.get_rect(center=(cx, panel_rect.bottom - 22)))
+
+
+# ---------------------------------------------------------------- 互動式新手教學
+TUTORIAL_STEPS = (
+    {
+        "title": "TUTORIAL (1/4) : MOVEMENT & BLOCK",
+        "prompt": "Press [ A ] or [ D ] to move left and right",
+        "tip": "Tip: Hold the direction AWAY from Boss while hit to trigger Shield Block!",
+    },
+    {
+        "title": "TUTORIAL (2/4) : JUMP",
+        "prompt": "Press [ SPACE ] to jump into the air",
+        "tip": "Tip: Jump over Boss's ground shockwave to dodge it!",
+    },
+    {
+        "title": "TUTORIAL (3/4) : MELEE SKILLS (cut / slash)",
+        "prompt": "Press [ 1 ] (cut) or [ 2 ] (slash) to swing your sword",
+        "tip": "Tip: Skills consume blue Energy (EN), which regenerates over time.",
+    },
+    {
+        "title": "TUTORIAL (4/4) : RANGED SKILL & POTIONS (arrow)",
+        "prompt": "Press [ 3 ] (arrow) to shoot a poison arrow (DoT)",
+        "tip": "Tip: Green Potions drop every 5s (except EXTREME) and heal 20% HP!",
+    },
+)
+
+
+def get_tutorial_next_rect():
+    """回傳新手教學面板右上角 Next / Start [N] 按鈕的 Rect，供繪圖與滑鼠點擊共用。"""
+    panel_w = 640
+    panel_x = (config.INTERNAL_WIDTH - panel_w) // 2
+    panel_y = 138
+    return pygame.Rect(panel_x + panel_w - 138, panel_y + 12, 124, 28)
+
+
+def draw_tutorial(canvas, font_option, font_small, step_index, action_done=False):
+    """在畫面上方中央繪製互動式新手教學引導面板（由玩家按 N 控制下一步／開始）。"""
+    if not (0 <= step_index < len(TUTORIAL_STEPS)):
+        return
+    info = TUTORIAL_STEPS[step_index]
+    is_last = (step_index == len(TUTORIAL_STEPS) - 1)
+    cx = config.INTERNAL_WIDTH // 2
+    panel_rect = pygame.Rect(0, 0, 640, 148)
+    panel_rect.midtop = (cx, 138)
+
+    # 半透明深色底板與外框
+    panel_surf = pygame.Surface(panel_rect.size, pygame.SRCALPHA)
+    panel_surf.fill((18, 22, 34, 220))
+    canvas.blit(panel_surf, panel_rect.topleft)
+    border_color = (110, 245, 145) if action_done else (255, 215, 90)
+    pygame.draw.rect(canvas, border_color, panel_rect, 2, border_radius=10)
+
+    # 標題與動作達成狀態
+    title_surf = font_small.render(info["title"], True, (255, 215, 90))
+    canvas.blit(title_surf, (panel_rect.x + 20, panel_rect.y + 16))
+
+    # 右上角 Next [N] / Start [N] 按鈕
+    next_rect = get_tutorial_next_rect()
+    btn_label = "Start [N]" if is_last else "Next [N]"
+    if is_last or action_done:
+        btn_bg = (45, 105, 65)
+        btn_border = (110, 245, 145)
+        btn_text_color = (240, 255, 245)
+    else:
+        btn_bg = (45, 50, 68)
+        btn_border = (130, 140, 165)
+        btn_text_color = (220, 225, 235)
+    pygame.draw.rect(canvas, btn_bg, next_rect, border_radius=6)
+    pygame.draw.rect(canvas, btn_border, next_rect, 2, border_radius=6)
+    next_surf = font_small.render(btn_label, True, btn_text_color)
+    canvas.blit(next_surf, next_surf.get_rect(center=next_rect.center))
+
+    # 主要動作指令
+    prompt_surf = font_option.render(info["prompt"], True, (110, 245, 145))
+    canvas.blit(prompt_surf, prompt_surf.get_rect(center=(cx, panel_rect.y + 62)))
+
+    # 實戰小撇步
+    tip_surf = font_small.render(info["tip"], True, (195, 205, 220))
+    canvas.blit(tip_surf, tip_surf.get_rect(center=(cx, panel_rect.y + 92)))
+
+    # 下一步／開始操作提示
+    if is_last:
+        nav_text = "Done! Press [ N ] to START battle" if action_done else "Practice freely, then press [ N ] to START battle"
+    else:
+        nav_text = "Done! Press [ N ] for next step  (or [ Enter ] to skip all)" if action_done else "Practice freely, then press [ N ] for next step  (or [ Enter ] to skip all)"
+    nav_color = (255, 230, 120) if action_done else (155, 165, 185)
+    nav_surf = font_small.render(nav_text, True, nav_color)
+    canvas.blit(nav_surf, nav_surf.get_rect(center=(cx, panel_rect.y + 116)))
+
+    # 步驟進度點（4 格）
+    dot_w, dot_h, gap = 36, 5, 10
+    total_w = len(TUTORIAL_STEPS) * dot_w + (len(TUTORIAL_STEPS) - 1) * gap
+    start_x = cx - total_w // 2
+    for i in range(len(TUTORIAL_STEPS)):
+        color = (110, 245, 145) if i <= step_index else (70, 75, 95)
+        pygame.draw.rect(canvas, color, (start_x + i * (dot_w + gap), panel_rect.bottom - 12, dot_w, dot_h), border_radius=2)
 
 def draw_shield(canvas, shield_frames, fighter):
     """防禦硬直期間在角色前方繪製盾牌特效。"""
