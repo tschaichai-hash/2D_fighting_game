@@ -1,3 +1,5 @@
+from typing import Any
+
 # ===== 畫面 =====
 INTERNAL_WIDTH = 960
 INTERNAL_HEIGHT = 540
@@ -61,7 +63,7 @@ INPUT_SKILL3 = 1 << 8
 # animations      file 檔名 / frames 格數 / hold 每格停幾幀 / loop False = 播到最後一格就停住
 # skills          cooldown 秒、cost 衝能、damage 傷害；melee 看 reach（斬擊多伸出幾 px）和 active_frames
 #                 （有判定的「圖片格」範圍 [開始, 結束)）；ranged 看 release_frame（第幾格放出）和 projectile
-CHARACTERS = {
+CHARACTERS: dict[str, dict[str, Any]] = {
     "soldier": {
         "dir": "assets/characters",
         "frame_size": 100, "scale": 5, "anchor": (49, 60),
@@ -137,7 +139,7 @@ CHARACTERS = {
 #   ranged_min_dist  距離超過這個值才會考慮放遠程技能
 DEFAULT_DIFFICULTY = "normal"
 DIFFICULTY_ORDER = ("easy", "normal", "hard", "extreme")
-DIFFICULTIES = {
+DIFFICULTIES: dict[str, dict[str, Any]] = {
     "easy":    {"name": "EASY",    "boss_health": 200, "damage_pct": 70,  "speed_pct": 60,  "cooldown_pct": 160,
                 "start_delay": 120, "think_interval": 45, "attack_weight": 40,  "ranged_weight": 20,
                 "approach_weight": 50, "retreat_weight": 15, "idle_weight": 40,
