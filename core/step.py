@@ -330,7 +330,13 @@ def step_game(state, inputs):
                 if blocked:
                     fighters[j] = apply_hit(target, scaled(attacker, spec["damage"]), True)
                 elif "dot_per_second" in spec:
-                    fighters[j] = apply_dot(target, spec, attacker)
+                    t = target
+                    init_dmg = spec.get("hit_damage", 0)
+                    if init_dmg > 0:
+                        t = apply_hit(t, scaled(attacker, init_dmg), False)
+                    if t.action != "death":
+                        t = apply_dot(t, spec, attacker)
+                    fighters[j] = t
                 else:
                     fighters[j] = apply_hit(target, scaled(attacker, spec["damage"]), False)
                 hit = True

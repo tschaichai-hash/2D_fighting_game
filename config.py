@@ -94,10 +94,13 @@ CHARACTERS: dict[str, dict[str, Any]] = {
             "attack2": {"input": INPUT_SKILL2, "type": "melee", "cooldown": 7, "cost": 50,
                         "damage": 18, "active_frames": (3, 6), "reach": 80},
             # 弓箭：命中後變成持續傷害，持續秒數 = damage // dot_per_second（24 // 6 = 4 秒）
-            "attack3": {"input": INPUT_SKILL3, "type": "ranged", "cooldown": 10, "cost": 75,
-                        "damage": 24, "dot_per_second": 6, "release_frame": 7,
-                        "projectile": {"style": "arrow", "speed": 16, "length": 50, "height": 10,
-                                       "y_above_foot": 50, "spawn_offset": 65, "color": (235, 225, 190)}},
+            "attack3": {
+                "input": INPUT_SKILL3, "type": "ranged", "cooldown": 10, "cost": 75,
+                "hit_damage": 10,          # 新增：命中的初始傷害（可依手感調整）
+                "damage": 24, "dot_per_second": 6, "release_frame": 7,
+                "projectile": {"style": "arrow", "speed": 16, "length": 50, "height": 10,
+                            "y_above_foot": 50, "spawn_offset": 65, "color": (235, 225, 190)}
+            },
         },
     },
 
