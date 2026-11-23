@@ -86,11 +86,13 @@ def main():
                         state = step.new_game(difficulty=difficulty)
                         countdown_frames = config.COUNTDOWN_SECONDS * config.FPS
 
-        # 2. 非選單狀態才推進遊戲幀（倒數期間只播待機動畫，雙方不能移動或出招）
+        # 2. 非選單狀態才推進遊戲幀（倒數期間只播待機動畫，雙方不能移動或出招，藥水計時也暫停）
         if not in_menu:
             if countdown_frames > 0:
                 countdown_frames -= 1
+                saved_timer = state.potion_timer
                 state = step.step_game(state, (0,) * len(state.fighters))
+                state = step.replace(state, potion_timer=saved_timer)
             else:
                 player_input = keyboard.read_input(keyboard.KEY_MAP_P1)
                 state = step.step_vs_ai(state, player_input)
@@ -109,6 +111,8 @@ def main():
                 (config.INTERNAL_WIDTH, config.GROUND_Y),
                 2,
             )
+        for potion in state.potions:
+            render.draw_potion(canvas, potion)
         for i, fighter in enumerate(state.fighters):
             render.draw_fighter(canvas, animations[i], fighter)
             render.draw_shield(canvas, shield_frames, fighter)
@@ -120,6 +124,8 @@ def main():
                 render.draw_attack_hitbox(canvas, fighter)
             for proj in state.projectiles:
                 render.draw_projectile_hitbox(canvas, state.fighters, proj)
+            for potion in state.potions:
+                render.draw_potion_hitbox(canvas, potion)
         render.draw_hud(canvas, font, state, keyboard.SKILL_LABELS)
         render.draw_ko(canvas, font_big, font, state)
         if not in_menu and countdown_frames > 0:

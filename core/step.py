@@ -6,7 +6,8 @@ import config
 from core import ai
 from core.chars import char_of, body_rect, center_x, hitbox_size, floor_y, anim_length
 from core.collision import rects_overlap
-from core.state import Projectile, GameState, AIState, make_fighter
+from core.rng import rand_below
+from core.state import Projectile, Potion, GameState, AIState, make_fighter
 
 BLOCKABLE = ("idle", "walk", "block")      # 這些狀態下按住「後」才能防禦（出招中、受擊中、空中都不行）
 
@@ -54,6 +55,39 @@ def projectile_config(fighters, arrow):
 
 def projectile_rect(arrow, cfg):
     return (arrow.x, arrow.y - cfg["height"] // 2, cfg["length"], cfg["height"])
+
+
+def potion_rect(potion):
+    pw, ph = config.POTION_SIZE
+    return (potion.x, potion.y, pw, ph)
+
+
+def spawn_potion(boss, rng):
+    """在畫面上方隨機 x 生成恢復藥水，保證其水平範圍不與 Boss 該瞬間的判定框重疊。"""
+    pw, ph = config.POTION_SIZE
+    margin = 20
+    min_x = margin
+    max_x = config.INTERNAL_WIDTH - margin - pw
+    bx, _, bw, _ = body_rect(boss)
+
+    # 與 Boss 水平重疊的藥水左上角 x 範圍為 [bx - pw + 1, bx + bw - 1]
+    # 因此合法區間為左半段 [min_x, bx - pw] 與右半段 [bx + bw, max_x]
+    left_end = min(max_x, bx - pw)
+    left_count = max(0, left_end - min_x + 1)
+
+    right_start = max(min_x, bx + bw)
+    right_count = max(0, max_x - right_start + 1)
+
+    total = left_count + right_count
+    if total <= 0:
+        return Potion(x=min_x, y=-ph), rng
+
+    pick, rng = rand_below(rng, total)
+    if pick < left_count:
+        x = min_x + pick
+    else:
+        x = right_start + (pick - left_count)
+    return Potion(x=x, y=-ph), rng
 
 
 # ---------------------------------------------------------------- 單一角色
@@ -223,7 +257,9 @@ def new_game(difficulty=config.DEFAULT_DIFFICULTY, ground_y=config.GROUND_Y):
     boss = make_fighter("boss", config.INTERNAL_WIDTH - bw - 80, ground_y - bh, config.FACING_LEFT,
                         max_health=d["boss_health"], damage_pct=d["damage_pct"],
                         speed_pct=d["speed_pct"], cooldown_pct=d["cooldown_pct"])
-    return GameState(fighters=(p1, boss), ground_y=ground_y, difficulty=difficulty, ai_index=1,
+    potion_timer = config.POTION_INTERVAL_SECONDS * config.FPS if d.get("spawn_potion", False) else 0
+    return GameState(fighters=(p1, boss), potion_timer=potion_timer, ground_y=ground_y,
+                     difficulty=difficulty, ai_index=1,
                      ai=AIState(timer=d["start_delay"], plan="idle"), rng=config.RNG_SEED)
 
 
@@ -303,4 +339,36 @@ def step_game(state, inputs):
         if not hit and not off_screen:
             alive.append(replace(arrow, x=new_x))
 
-    return replace(state, fighters=tuple(fighters), projectiles=tuple(alive), frame=state.frame + 1)
+    # 5. 恢復藥水：定時從天上掉落（避開 Boss 該瞬間的判定框）、落地停留、玩家觸碰回血 20%
+    potions = list(state.potions)
+    potion_timer = state.potion_timer
+    rng = state.rng
+    diff_cfg = config.DIFFICULTIES.get(state.difficulty, {})
+    player_idx = 1 - state.ai_index
+    boss_idx = state.ai_index
+    match_over = any(f.action == "death" for f in fighters)
+
+    if diff_cfg.get("spawn_potion", False) and not match_over:
+        if potion_timer > 1:
+            potion_timer -= 1
+        else:
+            new_potion, rng = spawn_potion(fighters[boss_idx], rng)
+            potions.append(new_potion)
+            potion_timer = config.POTION_INTERVAL_SECONDS * config.FPS
+
+    _, ph = config.POTION_SIZE
+    potion_floor = ground_y - ph
+    remaining_potions = []
+    for p in potions:
+        ny = min(potion_floor, p.y + config.POTION_FALL_SPEED)
+        moved_p = replace(p, y=ny)
+        player = fighters[player_idx]
+        if player.action != "death" and rects_overlap(potion_rect(moved_p), body_rect(player)):
+            heal = max(1, player.max_health * config.POTION_HEAL_PCT // 100)
+            fighters[player_idx] = replace(player, health=min(player.max_health, player.health + heal))
+        else:
+            remaining_potions.append(moved_p)
+
+    return replace(state, fighters=tuple(fighters), projectiles=tuple(alive),
+                   potions=tuple(remaining_potions), potion_timer=potion_timer,
+                   rng=rng, frame=state.frame + 1)

@@ -35,6 +35,13 @@ SHIELD_SCALE = 5
 ENERGY_REGEN_INTERVAL = 6
 ENERGY_REGEN_AMOUNT = 1
 
+# ===== 恢復藥水（除了最難模式 extreme 以外都會掉落）=====
+POTION_INTERVAL_SECONDS = 5      # 每幾秒從天上掉下一瓶
+POTION_HEAL_PCT = 20             # 每吃到一次恢復最大血量的百分比（20%）
+POTION_SIZE = (26, 32)           # 藥水判定框 (寬, 高)
+POTION_FALL_SPEED = 5            # 藥水從天上掉下來的速度（每幀 px）
+POTION_COLOR = (80, 230, 120)    # 藥水主色（繪圖與 F1 判定框用）
+
 # ===== 隨機（AI 用）=====
 # 遊戲邏輯不能用 random 模組，所以自己做一個「有種子」的亂數，種子存在遊戲狀態裡。
 # 同樣的種子 + 同樣的輸入 = 同樣的結果，回放才對得起來。
@@ -143,19 +150,19 @@ DIFFICULTIES: dict[str, dict[str, Any]] = {
     "easy":    {"name": "EASY",    "boss_health": 200, "damage_pct": 70,  "speed_pct": 60,  "cooldown_pct": 160,
                 "start_delay": 120, "think_interval": 45, "attack_weight": 40,  "ranged_weight": 20,
                 "approach_weight": 50, "retreat_weight": 15, "idle_weight": 40,
-                "ranged_min_dist": 350},
+                "ranged_min_dist": 350, "spawn_potion": True},
     "normal":  {"name": "NORMAL",  "boss_health": 300, "damage_pct": 100, "speed_pct": 100, "cooldown_pct": 100,
                 "start_delay": 90,  "think_interval": 30, "attack_weight": 60,  "ranged_weight": 30,
                 "approach_weight": 60, "retreat_weight": 10, "idle_weight": 20,
-                "ranged_min_dist": 300},
+                "ranged_min_dist": 300, "spawn_potion": True},
     "hard":    {"name": "HARD",    "boss_health": 400, "damage_pct": 125, "speed_pct": 125, "cooldown_pct": 70,
                 "start_delay": 45,  "think_interval": 18, "attack_weight": 80,  "ranged_weight": 40,
                 "approach_weight": 70, "retreat_weight": 5,  "idle_weight": 8,
-                "ranged_min_dist": 250},
+                "ranged_min_dist": 250, "spawn_potion": True},
     "extreme": {"name": "EXTREME", "boss_health": 500, "damage_pct": 160, "speed_pct": 150, "cooldown_pct": 50,
                 "start_delay": 20,  "think_interval": 8,  "attack_weight": 100, "ranged_weight": 50,
                 "approach_weight": 80, "retreat_weight": 0,  "idle_weight": 0,
-                "ranged_min_dist": 200},
+                "ranged_min_dist": 200, "spawn_potion": False},
 }
 
 # ===== 背景 =====

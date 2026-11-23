@@ -68,6 +68,31 @@ def draw_projectile(canvas, fighters, proj):
     pygame.draw.polygon(canvas, color, head)
 
 
+def draw_potion(canvas, potion):
+    """繪製恢復藥水瓶（瓶身、藥水液體、瓶塞與十字標誌）。"""
+    x, y = potion.x, potion.y
+    w, h = config.POTION_SIZE
+
+    # 瓶塞與瓶頸
+    neck_w = max(8, w // 2)
+    neck_x = x + (w - neck_w) // 2
+    pygame.draw.rect(canvas, (180, 130, 80), (neck_x + 2, y, neck_w - 4, 4))
+    pygame.draw.rect(canvas, (210, 235, 245), (neck_x, y + 4, neck_w, 5))
+
+    # 瓶身底色與綠色恢復藥水
+    body_rect = pygame.Rect(x, y + 8, w, h - 8)
+    pygame.draw.rect(canvas, (30, 65, 45), body_rect, border_radius=6)
+    liquid_rect = pygame.Rect(x + 2, y + 12, w - 4, h - 14)
+    pygame.draw.rect(canvas, config.POTION_COLOR, liquid_rect, border_radius=5)
+    pygame.draw.rect(canvas, (220, 250, 230), body_rect, 2, border_radius=6)
+
+    # 白色醫療十字
+    cx = x + w // 2
+    cy = y + 8 + (h - 8) // 2
+    pygame.draw.rect(canvas, (255, 255, 255), (cx - 5, cy - 2, 10, 4))
+    pygame.draw.rect(canvas, (255, 255, 255), (cx - 2, cy - 5, 4, 10))
+
+
 # ---------------------------------------------------------------- 除錯框（F1）
 def draw_hitbox(canvas, fighter):
     if fighter.action == "death":  # 倒地後不會再被打到，不畫框
@@ -84,6 +109,10 @@ def draw_attack_hitbox(canvas, fighter):
 def draw_projectile_hitbox(canvas, fighters, proj):
     cfg = step.projectile_config(fighters, proj)
     pygame.draw.rect(canvas, config.ATTACK_BOX_COLOR, step.projectile_rect(proj, cfg), 1)
+
+
+def draw_potion_hitbox(canvas, potion):
+    pygame.draw.rect(canvas, config.POTION_COLOR, step.potion_rect(potion), 1)
 
 
 # ---------------------------------------------------------------- HUD
@@ -106,28 +135,28 @@ def _draw_skill_boxes(canvas, font, fighter, x, y, labels):
     skills = cfg["skills"]
     uses_energy = cfg["uses_energy"]
 
-    size = 52
+    box_w, box_h = 68, 52
     for k, name in enumerate(skill_order):
         spec = skills[name]
-        bx = x + k * (size + 8)
+        bx = x + k * (box_w + 8)
         total = max(1, round(spec["cooldown"] * config.FPS))
         cd = fighter.cooldowns[k]
         enough = (not uses_energy) or (fighter.energy >= spec["cost"])
         ready = cd == 0 and enough
 
-        pygame.draw.rect(canvas, (50, 95, 55) if ready else (45, 45, 52), (bx, y, size, size))
+        pygame.draw.rect(canvas, (50, 95, 55) if ready else (45, 45, 52), (bx, y, box_w, box_h))
         if cd > 0:  # 冷卻遮罩：由上往下慢慢縮短
-            pygame.draw.rect(canvas, (15, 15, 20), (bx, y, size, int(size * cd / total)))
+            pygame.draw.rect(canvas, (15, 15, 20), (bx, y, box_w, int(box_h * cd / total)))
         border = (120, 230, 130) if ready else ((255, 170, 60) if cd == 0 else (110, 110, 120))
-        pygame.draw.rect(canvas, border, (bx, y, size, size), 2)
+        pygame.draw.rect(canvas, border, (bx, y, box_w, box_h), 2)
 
         label = labels[k] if k < len(labels) else str(k + 1)
-        _text(canvas, font, label, (bx + 6, y + 4))
+        _text(canvas, font, label, (bx + 6, y + 5))
         if uses_energy:
-            _text(canvas, font, str(spec["cost"]), (bx + 6, y + size - 18), (150, 190, 255))
+            _text(canvas, font, str(spec["cost"]), (bx + 6, y + box_h - 18), (150, 190, 255))
         if cd > 0:
             seconds = (cd + config.FPS - 1) // config.FPS  # 進位成整數秒
-            _text(canvas, font, str(seconds), (bx + size - 18, y + 4), (255, 220, 120))
+            _text(canvas, font, str(seconds), (bx + box_w - 16, y + box_h - 18), (255, 220, 120))
 
 
 def draw_hud(canvas, font, state, skill_labels):

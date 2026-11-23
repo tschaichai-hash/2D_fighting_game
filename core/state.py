@@ -45,6 +45,12 @@ class Projectile:
 
 
 @dataclass(frozen=True)
+class Potion:
+    x: int                                   # 判定框左上角 x
+    y: int                                   # 判定框左上角 y
+
+
+@dataclass(frozen=True)
 class AIState:
     timer: int = 0                           # 還要幾幀才重新決定
     plan: str = "idle"                       # idle / approach / retreat / 技能名稱
@@ -54,6 +60,8 @@ class AIState:
 class GameState:
     fighters: tuple
     projectiles: tuple = ()
+    potions: tuple = ()                      # 場上的恢復藥水
+    potion_timer: int = 0                    # 距離下一瓶藥水掉落還剩幾幀
     frame: int = 0
     ground_y: int = config.GROUND_Y          # 地板高度放在狀態裡，邏輯層才不用去查「現在是哪一關」
     difficulty: str = config.DEFAULT_DIFFICULTY

@@ -27,8 +27,8 @@ KEY_MAP_P2 = {
     config.INPUT_SKILL3: pygame.K_SLASH,
 }
 
-# HUD 技能方塊上顯示的按鍵文字（改了上面的按鍵，這裡也要跟著改）
-SKILL_LABELS = (("1", "2", "3"), (",", ".", "/"))
+# HUD 技能方塊上顯示的招式名稱（對應按鍵 1、2、3）
+SKILL_LABELS = (("1:cut", "2:slash", "3:arrow"), (",", ".", "/"))
 
 
 def read_input(key_map=KEY_MAP_P1):
