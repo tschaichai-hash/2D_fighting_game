@@ -7,7 +7,7 @@ AI 的輸出跟玩家鍵盤一樣，是一個整數（bitmask）：按了哪些�
 """
 from dataclasses import replace
 import config
-from core.chars import char_of, center_x
+from core.chars import char_of, center_x, hitbox_size, size_mult
 from core.rng import rand_below
 from core.state import AIState
 
@@ -16,8 +16,9 @@ FREE = ("idle", "walk")
 
 def _melee_range(boss, target, spec):
     """近戰範圍（兩人中心的水平距離）：Boss 半寬 + 斬擊長度 + 對手半寬。超過這個距離揮了也打不到。"""
-    return (char_of(boss)["hitbox"][0] // 2 + spec["reach"]
-            + char_of(target)["hitbox"][0] // 2)
+    reach = spec["reach"] * size_mult(boss)
+    return (hitbox_size(boss)[0] // 2 + reach
+            + hitbox_size(target)[0] // 2)
 
 
 def _ready(boss, name):

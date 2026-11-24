@@ -1,12 +1,14 @@
 """繪圖：只「讀」狀態，不改狀態。"""
+import math
 import pygame
 import config
 from core import step
-from core.chars import char_of, hitbox_size
+from core.chars import char_of, hitbox_size, size_mult
 
 BAR_W = 360
 HP_COLOR = (70, 200, 90)
 HP_LOW_COLOR = (220, 70, 60)
+HP_ENRAGE_COLOR = (235, 45, 55)
 ENERGY_COLOR = (70, 140, 255)
 DOT_COLOR = (255, 150, 40)
 
@@ -16,12 +18,27 @@ def draw_background(canvas, background):
     canvas.blit(background, (0, 0))
 
 
-def draw_fighter(canvas, animations, fighter):
+def draw_fighter(canvas, animations, fighter, frame_count=0):
     # 動作名稱找不到時退回待機，避免程式崩潰
     anim = animations.get(fighter.action) or animations["idle"]
 
     facing_left = fighter.facing == config.FACING_LEFT
-    frames = anim["left"] if facing_left else anim["right"]
+    if fighter.enraged:
+        flash_on = (frame_count // config.ENRAGE_FLASH_INTERVAL) % 2 == 0 and fighter.action != "death"
+        if flash_on:
+            key = "enrage_flash_left" if facing_left else "enrage_flash_right"
+        else:
+            key = "enrage_left" if facing_left else "enrage_right"
+        frames = anim.get(key) or (anim["left"] if facing_left else anim["right"])
+    elif fighter.invincible_frames > 0:
+        flash_on = (frame_count // config.INVINCIBLE_FLASH_INTERVAL) % 2 == 0 and fighter.action != "death"
+        if flash_on:
+            key = "inv_flash_left" if facing_left else "inv_flash_right"
+            frames = anim.get(key) or (anim["left"] if facing_left else anim["right"])
+        else:
+            frames = anim["left"] if facing_left else anim["right"]
+    else:
+        frames = anim["left"] if facing_left else anim["right"]
 
     # 第幾格：(動作幀數 // 每格停幾幀)；會循環的動作 % 總格數，不循環的停在最後一格
     index = fighter.action_frame // anim["hold"]
@@ -30,7 +47,7 @@ def draw_fighter(canvas, animations, fighter):
 
     cfg = char_of(fighter)
     frame_size = cfg["frame_size"]
-    scale = cfg["scale"]
+    scale = cfg["scale"] * size_mult(fighter)
     anchor_x, anchor_y = cfg["anchor"]
     if facing_left:
         anchor_x = frame_size - 1 - anchor_x
@@ -93,6 +110,38 @@ def draw_potion(canvas, potion):
     pygame.draw.rect(canvas, (255, 255, 255), (cx - 2, cy - 5, 4, 10))
 
 
+def _star_polygon_points(cx, cy, outer_r, inner_r):
+    """回傳五角星的 10 個頂點座標。"""
+    pts = []
+    for i in range(10):
+        angle = -math.pi / 2 + i * (math.pi / 5)
+        r = outer_r if i % 2 == 0 else inner_r
+        pts.append((round(cx + math.cos(angle) * r), round(cy + math.sin(angle) * r)))
+    return pts
+
+
+def draw_star(canvas, star, frame_count=0):
+    """繪製無敵星星道具（大小與藥水相同 26x32，含金色五角星、外框與閃爍高光）。"""
+    x, y = star.x, star.y
+    w, h = config.STAR_SIZE
+    cx = x + w // 2
+    cy = y + h // 2
+
+    pulse = (frame_count // config.INVINCIBLE_FLASH_INTERVAL) % 2 == 0
+    outer_r = min(w, h) // 2
+    inner_r = max(4, outer_r * 45 // 100)
+
+    pts = _star_polygon_points(cx, cy, outer_r, inner_r)
+    fill_color = (255, 245, 130) if pulse else config.STAR_COLOR
+    border_color = (255, 255, 255) if pulse else (210, 145, 20)
+    pygame.draw.polygon(canvas, fill_color, pts)
+    pygame.draw.polygon(canvas, border_color, pts, 2)
+
+    # 星星雙眼小點綴（經典無敵星星風格）
+    pygame.draw.rect(canvas, (40, 30, 10), (cx - 4, cy - 3, 2, 5))
+    pygame.draw.rect(canvas, (40, 30, 10), (cx + 2, cy - 3, 2, 5))
+
+
 # ---------------------------------------------------------------- 除錯框（F1）
 def draw_hitbox(canvas, fighter):
     if fighter.action == "death":  # 倒地後不會再被打到，不畫框
@@ -113,6 +162,10 @@ def draw_projectile_hitbox(canvas, fighters, proj):
 
 def draw_potion_hitbox(canvas, potion):
     pygame.draw.rect(canvas, config.POTION_COLOR, step.potion_rect(potion), 1)
+
+
+def draw_star_hitbox(canvas, star):
+    pygame.draw.rect(canvas, config.STAR_COLOR, step.star_rect(star), 1)
 
 
 # ---------------------------------------------------------------- HUD
@@ -159,6 +212,48 @@ def _draw_skill_boxes(canvas, font, fighter, x, y, labels):
             _text(canvas, font, str(seconds), (bx + box_w - 16, y + box_h - 18), (255, 220, 120))
 
 
+def _draw_enrage_marker(canvas, x, y, w, h, ratio, from_right, enraged, frame_count):
+    """在 Boss 血條上繪製狂暴觸發門檻刻度線與菱形警示符號，狂暴後外框同步紅光閃爍。"""
+    mx = x + int(w * (1.0 - ratio)) if from_right else x + int(w * ratio)
+    flash = enraged and ((frame_count // config.ENRAGE_FLASH_INTERVAL) % 2 == 0)
+    marker_color = (255, 70, 70) if flash else (255, 210, 60)
+
+    # 狂暴時血條外框加粗閃爍紅框
+    if enraged:
+        border_color = (255, 80, 80) if flash else (200, 40, 40)
+        pygame.draw.rect(canvas, border_color, (x - 2, y - 2, w + 4, h + 4), 2)
+
+    # 門檻垂直刻度線
+    pygame.draw.line(canvas, marker_color, (mx, y - 3), (mx, y + h + 3), 2)
+    # 上方菱形符號 (◆)
+    cy = y - 7
+    diamond = [(mx, cy - 5), (mx + 5, cy), (mx, cy + 5), (mx - 5, cy)]
+    pygame.draw.polygon(canvas, marker_color, diamond)
+    pygame.draw.polygon(canvas, (30, 15, 15), diamond, 1)
+
+
+def _draw_enrage_badge(canvas, font, x, y, frame_count):
+    """在狂暴 Boss 血條下方繪製閃爍的 [!! ENRAGED !!] 圖示與標籤。"""
+    flash = (frame_count // config.ENRAGE_FLASH_INTERVAL) % 2 == 0
+    bg_color = (185, 25, 35) if flash else (95, 15, 22)
+    border_color = (255, 220, 90) if flash else (235, 80, 80)
+    text_color = (255, 245, 180) if flash else (255, 180, 180)
+
+    label = "!! ENRAGED (2x SIZE / 1.5x DMG) !!"
+    surf = font.render(label, True, text_color)
+    pad_x, pad_y = 10, 3
+    badge_rect = pygame.Rect(x, y, surf.get_width() + pad_x * 2 + 14, surf.get_height() + pad_y * 2)
+    pygame.draw.rect(canvas, bg_color, badge_rect, border_radius=5)
+    pygame.draw.rect(canvas, border_color, badge_rect, 2, border_radius=5)
+
+    # 左側狂暴菱形符號
+    cx = badge_rect.x + 11
+    cy = badge_rect.centery
+    diamond = [(cx, cy - 5), (cx + 5, cy), (cx, cy + 5), (cx - 5, cy)]
+    pygame.draw.polygon(canvas, border_color, diamond)
+    canvas.blit(surf, (badge_rect.x + 20, badge_rect.y + pad_y))
+
+
 def draw_hud(canvas, font, state, skill_labels):
     diff_info = config.DIFFICULTIES.get(state.difficulty, {})
     diff_name = diff_info.get("name", str(state.difficulty).upper())
@@ -168,18 +263,39 @@ def draw_hud(canvas, font, state, skill_labels):
         right = i == 1
         x = config.INTERNAL_WIDTH - 20 - BAR_W if right else 20
         hp_ratio = f.health / max(1, f.max_health)
-        _bar(canvas, x, 20, BAR_W, 22, hp_ratio, HP_LOW_COLOR if hp_ratio < 0.3 else HP_COLOR, right)
+        if f.enraged:
+            bar_color = (255, 85, 85) if (state.frame // config.ENRAGE_FLASH_INTERVAL) % 2 == 0 else HP_ENRAGE_COLOR
+        elif f.invincible_frames > 0:
+            bar_color = (255, 235, 95) if (state.frame // config.INVINCIBLE_FLASH_INTERVAL) % 2 == 0 else (235, 185, 40)
+        else:
+            bar_color = HP_LOW_COLOR if hp_ratio < 0.3 else HP_COLOR
+        _bar(canvas, x, 20, BAR_W, 22, hp_ratio, bar_color, right)
+
+        if i == state.ai_index:
+            threshold = step.enrage_threshold(diff_info, f.max_health)
+            if threshold > 0:
+                _draw_enrage_marker(
+                    canvas, x, 20, BAR_W, 22,
+                    threshold / max(1, f.max_health),
+                    right, f.enraged, state.frame,
+                )
 
         if cfg["uses_energy"] and cfg["max_energy"] > 0:
             en_ratio = f.energy / cfg["max_energy"]
             _bar(canvas, x, 46, BAR_W, 12, en_ratio, ENERGY_COLOR, right)
             status_text = f"P{i + 1} ({f.character})  HP {f.health}/{f.max_health}  EN {f.energy}"
         else:
-            status_text = f"BOSS ({f.character})  HP {f.health}/{f.max_health}  [{diff_name}]"
+            enrage_tag = "  <ENRAGED!>" if f.enraged else ""
+            status_text = f"BOSS ({f.character})  HP {f.health}/{f.max_health}  [{diff_name}]{enrage_tag}"
 
         _text(canvas, font, status_text, (x, 64))
         if f.dot_frames_left > 0:
             _text(canvas, font, "DOT", (x + BAR_W - 34 if right else x + 260, 64), DOT_COLOR)
+        if f.potion_cooldown > 0:
+            cd_sec = (f.potion_cooldown + config.FPS - 1) // config.FPS
+            _text(canvas, font, f"POTION CD: {cd_sec}s", (x + 250, 64), (130, 225, 160))
+        if f.enraged:
+            _draw_enrage_badge(canvas, font, x, 86, state.frame)
 
         if i != state.ai_index:
             count = len(cfg["skill_order"])
@@ -334,7 +450,7 @@ TUTORIAL_STEPS = (
     {
         "title": "TUTORIAL (4/4) : RANGED SKILL & POTIONS (arrow)",
         "prompt": "Press [ 3 ] (arrow) to shoot a poison arrow (DoT)",
-        "tip": "Tip: Green Potions drop every 5s (except EXTREME) and heal 20% HP!",
+        "tip": "Tip: Green Potions drop periodically (by difficulty) to heal your HP!",
     },
 )
 

@@ -128,12 +128,18 @@ def main():
             if in_tutorial:
                 player_input = keyboard.read_input(keyboard.KEY_MAP_P1)
                 saved_timer = state.potion_timer
+                saved_star_timer = state.star_timer
                 # 教學期間 Boss 站在原地待機、不扣血，玩家衝能保持滿格方便自由練習招式
                 state = step.step_game(state, (player_input, 0))
                 p1, boss = state.fighters
                 p1 = step.replace(p1, energy=config.CHARACTERS[p1.character]["max_energy"])
                 boss = step.replace(boss, health=boss.max_health, dot_frames_left=0)
-                state = step.replace(state, fighters=(p1, boss), potion_timer=saved_timer)
+                state = step.replace(
+                    state,
+                    fighters=(p1, boss),
+                    potion_timer=saved_timer,
+                    star_timer=saved_star_timer,
+                )
 
                 # 標記玩家是否已嘗試過該步驟的動作（不自動跳步，由玩家按 N 決定何時進入下一步／開始）
                 if tutorial_step == 0 and (player_input & (config.INPUT_LEFT | config.INPUT_RIGHT)):
@@ -147,8 +153,9 @@ def main():
             elif countdown_frames > 0:
                 countdown_frames -= 1
                 saved_timer = state.potion_timer
+                saved_star_timer = state.star_timer
                 state = step.step_game(state, (0,) * len(state.fighters))
-                state = step.replace(state, potion_timer=saved_timer)
+                state = step.replace(state, potion_timer=saved_timer, star_timer=saved_star_timer)
             else:
                 player_input = keyboard.read_input(keyboard.KEY_MAP_P1)
                 state = step.step_vs_ai(state, player_input)
@@ -169,8 +176,10 @@ def main():
             )
         for potion in state.potions:
             render.draw_potion(canvas, potion)
+        for star in state.stars:
+            render.draw_star(canvas, star, state.frame)
         for i, fighter in enumerate(state.fighters):
-            render.draw_fighter(canvas, animations[i], fighter)
+            render.draw_fighter(canvas, animations[i], fighter, state.frame)
             render.draw_shield(canvas, shield_frames, fighter)
         for proj in state.projectiles:
             render.draw_projectile(canvas, state.fighters, proj)
@@ -182,6 +191,8 @@ def main():
                 render.draw_projectile_hitbox(canvas, state.fighters, proj)
             for potion in state.potions:
                 render.draw_potion_hitbox(canvas, potion)
+            for star in state.stars:
+                render.draw_star_hitbox(canvas, star)
         render.draw_hud(canvas, font, state, keyboard.SKILL_LABELS)
         render.draw_ko(canvas, font_big, font, state)
         if not in_menu and in_tutorial:

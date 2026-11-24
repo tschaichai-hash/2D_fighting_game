@@ -16,40 +16,51 @@ def _get_char_config(char_key="soldier"):
     return config.CHARACTERS[char_key]
 
 
-def _make_placeholder(char_key="soldier"):
+def _make_placeholder(char_key="soldier", scale_mult=1):
     """找不到素材時用的色塊。腳底和中心對齊錨點，所以位置跟真素材一致。"""
     cfg = _get_char_config(char_key)
     frame_size = cfg["frame_size"]
-    scale = cfg["scale"]
+    scale = cfg["scale"] * scale_mult
     anchor_x, anchor_y = cfg["anchor"]
     hitbox_w, hitbox_h = cfg["hitbox"]
 
     size = frame_size * scale
     surf = pygame.Surface((size, size), pygame.SRCALPHA)
-    body = pygame.Rect(0, 0, hitbox_w, hitbox_h)
+    body = pygame.Rect(0, 0, hitbox_w * scale_mult, hitbox_h * scale_mult)
     body.midbottom = (anchor_x * scale, anchor_y * scale)
     pygame.draw.rect(surf, config.FIGHTER_COLOR, body)
     return [surf], [pygame.transform.flip(surf, True, False)]
 
 
-def load_animation(path, char_key="soldier", expected_frames=None, tint=None):
+def _tint_frames(frames, color):
+    """為每一格影像建立發光閃爍版本（只在不透明像素上疊加指定色光，保持背景透明）。"""
+    tinted = []
+    for surf in frames:
+        glow_surf = surf.copy()
+        glow_surf.fill(color, special_flags=pygame.BLEND_RGB_ADD)
+        tinted.append(glow_surf)
+    return tinted
+
+
+def load_animation(path, char_key="soldier", expected_frames=None, tint=None, scale_mult=1):
     """讀一張橫向的 sprite sheet，回傳 (朝右的格子串列, 朝左的格子串列)。
     tint：(R, G, B)，用「相乘」染色（例如讓 P2 偏藍）。
+    scale_mult：額外放大倍率（例如 Boss 狂暴時為 2 倍）。
     """
     cfg = _get_char_config(char_key)
     frame_size = cfg["frame_size"]
-    scaled_size = frame_size * cfg["scale"]
+    scaled_size = frame_size * cfg["scale"] * scale_mult
 
     try:
         sheet = pygame.image.load(path).convert_alpha()
     except (pygame.error, FileNotFoundError):
         print(f"[素材] 找不到或讀不到：{path}，改用色塊代替")
-        return _make_placeholder(char_key)
+        return _make_placeholder(char_key, scale_mult=scale_mult)
 
     count = sheet.get_width() // frame_size
     if count == 0 or sheet.get_height() < frame_size:
         print(f"[素材] 尺寸不符（至少要 {frame_size}x{frame_size}）：{path}，改用色塊代替")
-        return _make_placeholder(char_key)
+        return _make_placeholder(char_key, scale_mult=scale_mult)
     if expected_frames is not None and count != expected_frames:
         print(f"[素材] {os.path.basename(path)} 實際有 {count} 格，但 config 寫的是 {expected_frames} 格，請確認")
 
@@ -65,7 +76,7 @@ def load_animation(path, char_key="soldier", expected_frames=None, tint=None):
 
 
 def load_all_animations(char_key="soldier", tint=None):
-    """回傳 { 動作名稱: {"right": [...], "left": [...], "hold": 每格幀數, "loop": 是否循環} }"""
+    """回傳 { 動作名稱: {"right": [...], "left": [...], "enrage_right": [...], "enrage_left": [...], ...} }"""
     cfg = _get_char_config(char_key)
     char_dir = cfg["dir"]
     animations_cfg = cfg["animations"]
@@ -78,10 +89,24 @@ def load_all_animations(char_key="soldier", tint=None):
             char_key=char_key,
             expected_frames=info.get("frames"),
             tint=tint,
+            scale_mult=1,
+        )
+        enrage_right, enrage_left = load_animation(
+            path,
+            char_key=char_key,
+            expected_frames=info.get("frames"),
+            tint=tint,
+            scale_mult=config.ENRAGE_SCALE_MULT,
         )
         animations[name] = {
             "right": right,
             "left": left,
+            "inv_flash_right": _tint_frames(right, config.INVINCIBLE_TINT_COLOR),
+            "inv_flash_left": _tint_frames(left, config.INVINCIBLE_TINT_COLOR),
+            "enrage_right": enrage_right,
+            "enrage_left": enrage_left,
+            "enrage_flash_right": _tint_frames(enrage_right, config.ENRAGE_TINT_COLOR),
+            "enrage_flash_left": _tint_frames(enrage_left, config.ENRAGE_TINT_COLOR),
             "hold": info["hold"],
             "loop": info.get("loop", True),
         }

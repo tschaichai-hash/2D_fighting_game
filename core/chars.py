@@ -6,8 +6,15 @@ def char_of(fighter):
     return config.CHARACTERS[fighter.character]
 
 
+def size_mult(fighter):
+    """角色當前身形倍率（狂暴時變大為 ENRAGE_SCALE_MULT 倍，否則為 1 倍）。"""
+    return config.ENRAGE_SCALE_MULT if getattr(fighter, "enraged", False) else 1
+
+
 def hitbox_size(fighter):
-    return char_of(fighter)["hitbox"]
+    w, h = char_of(fighter)["hitbox"]
+    m = size_mult(fighter)
+    return (w * m, h * m)
 
 
 def body_rect(fighter):
