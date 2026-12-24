@@ -35,12 +35,27 @@ SHIELD_SCALE = 5
 ENERGY_REGEN_INTERVAL = 6
 ENERGY_REGEN_AMOUNT = 1
 
-# ===== 恢復藥水（除了最難模式 extreme 以外都會掉落）=====
-POTION_INTERVAL_SECONDS = 5      # 每幾秒從天上掉下一瓶
-POTION_HEAL_PCT = 20             # 每吃到一次恢復最大血量的百分比（20%）
+# ===== 恢復藥水（各難度的掉落間隔、回血量與冷卻由 DIFFICULTIES 設定）=====
+POTION_INTERVAL_SECONDS = 5      # 預設每幾秒從天上掉下一瓶
+POTION_HEAL_PCT = 20             # 預設每吃到一次恢復最大血量的百分比（20%）
 POTION_SIZE = (26, 32)           # 藥水判定框 (寬, 高)
 POTION_FALL_SPEED = 5            # 藥水從天上掉下來的速度（每幀 px）
 POTION_COLOR = (80, 230, 120)    # 藥水主色（繪圖與 F1 判定框用）
+
+# ===== Boss 狂暴（Enrage）=====
+ENRAGE_SCALE_MULT = 2            # 狂暴時身形放大倍率（2 倍）
+ENRAGE_DAMAGE_MULT_PCT = 150     # 狂暴時攻擊傷害倍率（150% = 1.5 倍）
+ENRAGE_FLASH_INTERVAL = 8        # 紅色閃爍切換間隔（每幾幀閃一次）
+ENRAGE_TINT_COLOR = (95, 0, 0)   # 狂暴紅光疊加色（BLEND_RGB_ADD，只亮紅通道、不影響透明背景）
+
+# ===== 玩家無敵星星（Invincible Star）=====
+STAR_SIZE = POTION_SIZE          # 無敵星星判定框 (寬, 高)，與藥水一樣大 (26, 32)
+STAR_FALL_SPEED = 5              # 無敵星星從天上掉下來的速度（每幀 px）
+STAR_COLOR = (255, 225, 65)      # 無敵星星主色（繪圖與 F1 判定框用）
+INVINCIBLE_DAMAGE_MULT = 2       # 無敵時玩家所有攻擊傷害倍率（2 倍）
+INVINCIBLE_PASS_DMG_PCT = 5      # 無敵時身體穿過 Boss 兩側所消耗 Boss 最大血量的百分比（5%）
+INVINCIBLE_FLASH_INTERVAL = 6    # 無敵黃光閃爍切換間隔（每幾幀閃一次）
+INVINCIBLE_TINT_COLOR = (110, 95, 0)  # 無敵黃光疊加色（BLEND_RGB_ADD）
 
 # ===== 隨機（AI 用）=====
 # 遊戲邏輯不能用 random 模組，所以自己做一個「有種子」的亂數，種子存在遊戲狀態裡。
@@ -70,9 +85,6 @@ INPUT_SKILL3 = 1 << 8
 # animations      file 檔名 / frames 格數 / hold 每格停幾幀 / loop False = 播到最後一格就停住
 # skills          cooldown 秒、cost 衝能、damage 傷害；melee 看 reach（斬擊多伸出幾 px）和 active_frames
 #                 （有判定的「圖片格」範圍 [開始, 結束)）；ranged 看 release_frame（第幾格放出）和 projectile
-ENRAGE_SCALE_MULT = 1.5
-INVINCIBLE_TINT_COLOR = (255, 255, 0)
-ENRAGE_TINT_COLOR = (255, 0, 0)
 CHARACTERS: dict[str, dict[str, Any]] = {
     "soldier": {
         "dir": "assets/characters",
@@ -194,19 +206,31 @@ DIFFICULTIES: dict[str, dict[str, Any]] = {
     "easy":    {"name": "EASY",    "boss_health": 200, "damage_pct": 70,  "speed_pct": 60,  "cooldown_pct": 160,
                 "start_delay": 120, "think_interval": 45, "attack_weight": 40,  "ranged_weight": 20,
                 "approach_weight": 50, "retreat_weight": 15, "idle_weight": 40,
-                "ranged_min_dist": 350, "spawn_potion": True},
+                "ranged_min_dist": 350, "spawn_potion": True,
+                "potion_interval": (5, 5), "potion_heal_pct": 20, "potion_cooldown": 0,
+                "enrage_hp": 0,
+                "star_interval": (20, 40), "invincible_duration": 7},
     "normal":  {"name": "NORMAL",  "boss_health": 300, "damage_pct": 100, "speed_pct": 100, "cooldown_pct": 100,
                 "start_delay": 90,  "think_interval": 30, "attack_weight": 60,  "ranged_weight": 30,
                 "approach_weight": 60, "retreat_weight": 10, "idle_weight": 20,
-                "ranged_min_dist": 300, "spawn_potion": True},
+                "ranged_min_dist": 300, "spawn_potion": True,
+                "potion_interval": (10, 10), "potion_heal_pct": 20, "potion_cooldown": 5,
+                "enrage_hp": 100,
+                "star_interval": (20, 40), "invincible_duration": 7},
     "hard":    {"name": "HARD",    "boss_health": 400, "damage_pct": 125, "speed_pct": 125, "cooldown_pct": 70,
                 "start_delay": 45,  "think_interval": 18, "attack_weight": 80,  "ranged_weight": 40,
                 "approach_weight": 70, "retreat_weight": 5,  "idle_weight": 8,
-                "ranged_min_dist": 250, "spawn_potion": True},
+                "ranged_min_dist": 250, "spawn_potion": True,
+                "potion_interval": (10, 20), "potion_heal_pct": 10, "potion_cooldown": 0,
+                "enrage_hp_pct": 50,
+                "star_interval": (30, 60), "invincible_duration": 5},
     "extreme": {"name": "EXTREME", "boss_health": 500, "damage_pct": 160, "speed_pct": 150, "cooldown_pct": 50,
                 "start_delay": 20,  "think_interval": 8,  "attack_weight": 100, "ranged_weight": 50,
                 "approach_weight": 80, "retreat_weight": 0,  "idle_weight": 0,
-                "ranged_min_dist": 200, "spawn_potion": False},
+                "ranged_min_dist": 200, "spawn_potion": False,
+                "potion_interval": (0, 0), "potion_heal_pct": 0, "potion_cooldown": 0,
+                "enrage_hp_pct": 50,
+                "star_interval": (30, 60), "invincible_duration": 5},
 }
 
 # ===== 背景 =====
