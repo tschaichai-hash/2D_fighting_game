@@ -238,5 +238,11 @@ BACKGROUND_DIR = "assets/backgrounds"    # 要和你實際的資料夾名稱一�
 BACKGROUND_FILE = "bg_stage1.png"
 SHOW_GROUND_LINE = True                  # 白色地板線（除錯用）。遊戲中按 F2 也能開關
 
+# ===== 音效與音樂 =====
+AUDIO_MUSIC_DIR = "assets/audio/music"
+AUDIO_SFX_DIR = "assets/audio/sfx"
+BGM_VOLUME = 0.45                # 背景音樂音量 (0.0 ~ 1.0)
+SFX_VOLUME = 0.75                # 音效音量 (0.0 ~ 1.0)
+
 # ===== 除錯 =====
 DEBUG_INPUT = False              # True：輸入改變時在終端機印出二進位

@@ -313,7 +313,7 @@ def draw_hud(canvas, font, state, skill_labels):
     _text(
         canvas,
         font,
-        "F1: hitbox | F2: ground line | M / ESC: difficulty menu | R: restart",
+        "F1: hitbox | F2: ground line | F3: mute | M / ESC: menu | R: restart",
         (20, 516),
         (200, 200, 210),
     )

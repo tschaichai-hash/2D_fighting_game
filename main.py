@@ -1,7 +1,7 @@
 import pygame
 import config
 from core import step
-from frontend import assets, keyboard, render
+from frontend import assets, audio, keyboard, render
 
 
 def main():
@@ -27,6 +27,8 @@ def main():
 
     shield_frames = assets.load_shield()
     background = assets.load_background()
+    sfx = audio.AudioManager()
+    sfx.play_bgm("menu")
     font = pygame.font.Font(None, 22)
     font_menu_option = pygame.font.Font(None, 28)
     font_menu_title = pygame.font.Font(None, 46)
@@ -62,6 +64,7 @@ def main():
         difficulty = diff_key
         state = step.new_game(difficulty=difficulty, boss=boss_name)
         in_menu = False
+        sfx.play_bgm("battle")
         if force_tutorial or not tutorial_seen:
             tutorial_seen = True
             in_tutorial = True
@@ -95,19 +98,26 @@ def main():
                 show_hitbox = not show_hitbox
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_F2:
                 show_ground_line = not show_ground_line
+            elif event.type == pygame.KEYDOWN and event.key == pygame.K_F3:
+                sfx.toggle_mute()
             elif in_menu:
                 if event.type == pygame.KEYDOWN:
                     if event.key == pygame.K_ESCAPE:
                         running = False
                     elif event.key in (pygame.K_UP, pygame.K_w):
                         menu_index = (menu_index - 1) % len(config.DIFFICULTY_ORDER)
+                        sfx.play_sfx("menu_move")
                     elif event.key in (pygame.K_DOWN, pygame.K_s):
                         menu_index = (menu_index + 1) % len(config.DIFFICULTY_ORDER)
+                        sfx.play_sfx("menu_move")
                     elif event.key in (pygame.K_LEFT, pygame.K_a):
                         boss_name = cycle_boss(boss_name, -1)
+                        sfx.play_sfx("menu_move")
                     elif event.key in (pygame.K_RIGHT, pygame.K_d):
                         boss_name = cycle_boss(boss_name, 1)
+                        sfx.play_sfx("menu_move")
                     elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                        sfx.play_sfx("menu_confirm")
                         start_match(config.DIFFICULTY_ORDER[menu_index])
                 elif event.type == pygame.MOUSEMOTION:
                     for i, (_, rect) in enumerate(render.get_menu_option_rects()):
@@ -116,10 +126,12 @@ def main():
                             break
                 elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and render.boss_arrow_hit(event.pos):
                     boss_name = cycle_boss(boss_name, render.boss_arrow_hit(event.pos))
+                    sfx.play_sfx("menu_move")
                 elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                     for i, (key, rect) in enumerate(render.get_menu_option_rects()):
                         if rect.collidepoint(event.pos):
                             menu_index = i
+                            sfx.play_sfx("menu_confirm")
                             start_match(key)
                             break
             else:
@@ -129,6 +141,7 @@ def main():
                             menu_index = config.DIFFICULTY_ORDER.index(difficulty)
                         in_tutorial = False
                         in_menu = True
+                        sfx.play_bgm("menu")
                     elif event.key == pygame.K_h:
                         start_match(difficulty, force_tutorial=True)
                     elif in_tutorial and event.key == pygame.K_n:
@@ -148,6 +161,7 @@ def main():
                 saved_timer = state.potion_timer
                 saved_star_timer = state.star_timer
                 # 教學期間 Boss 站在原地待機、不扣血，玩家衝能保持滿格方便自由練習招式
+                prev_state = state
                 state = step.step_game(state, (player_input, 0))
                 p1, boss = state.fighters
                 p1 = step.replace(p1, energy=config.CHARACTERS[p1.character]["max_energy"])
@@ -158,6 +172,7 @@ def main():
                     potion_timer=saved_timer,
                     star_timer=saved_star_timer,
                 )
+                sfx.emit_frame_events(prev_state, state)
 
                 # 標記玩家是否已嘗試過該步驟的動作（不自動跳步，由玩家按 N 決定何時進入下一步／開始）
                 if tutorial_step == 0 and (player_input & (config.INPUT_LEFT | config.INPUT_RIGHT)):
@@ -169,14 +184,20 @@ def main():
                 elif tutorial_step == 3 and p1.action == "attack3":
                     tutorial_action_done = True
             elif countdown_frames > 0:
+                if countdown_frames % config.FPS == 0:
+                    sfx.play_sfx("countdown")
                 countdown_frames -= 1
+                if countdown_frames == 0:
+                    sfx.play_sfx("fight")
                 saved_timer = state.potion_timer
                 saved_star_timer = state.star_timer
                 state = step.step_game(state, (0,) * len(state.fighters))
                 state = step.replace(state, potion_timer=saved_timer, star_timer=saved_star_timer)
             else:
                 player_input = keyboard.read_input(keyboard.KEY_MAP_P1)
+                prev_state = state
                 state = step.step_vs_ai(state, player_input)
+                sfx.emit_frame_events(prev_state, state)
 
                 if config.DEBUG_INPUT and player_input != last_input:
                     print(f"P1 {player_input:09b}")
