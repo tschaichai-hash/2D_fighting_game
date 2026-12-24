@@ -4,10 +4,10 @@
 from dataclasses import replace
 import config
 from core import ai
-from core.chars import char_of, body_rect, center_x, hitbox_size, floor_y, anim_length, size_mult
+from core.chars import char_of, body_rect, center_x, hitbox_size, floor_y, anim_length
 from core.collision import rects_overlap
 from core.rng import rand_below
-from core.state import Projectile, Potion, Star, GameState, AIState, make_fighter
+from core.state import Projectile, Potion, GameState, AIState, make_fighter
 
 BLOCKABLE = ("idle", "walk", "block")      # 這些狀態下按住「後」才能防禦（出招中、受擊中、空中都不行）
 
@@ -25,8 +25,7 @@ def move_x(fighter, inputs):
     c = char_of(fighter)
     speed = c["move_speed"] * fighter.speed_pct // 100
     x = fighter.x + get_direction(inputs) * speed
-    w, _ = hitbox_size(fighter)
-    return max(0, min(x, config.INTERNAL_WIDTH - w))
+    return max(0, min(x, config.INTERNAL_WIDTH - c["hitbox"][0]))
 
 
 def attack_hitbox(fighter):
@@ -41,11 +40,10 @@ def attack_hitbox(fighter):
     start, end = spec["active_frames"][0] * hold, spec["active_frames"][1] * hold
     if not (start <= fighter.action_frame < end):
         return None
-    w, h = hitbox_size(fighter)
-    m = size_mult(fighter)
-    height = spec["height"] * m if "height" in spec else h
+    w, h = c["hitbox"]
+    height = spec.get("height", h)
     y = fighter.y + h - height                       # 底部對齊腳底，往上長高
-    reach = spec["reach"] * m
+    reach = spec["reach"]
     if fighter.facing == config.FACING_RIGHT:
         return (fighter.x, y, w + reach, height)
     return (fighter.x - reach, y, w + reach, height)
@@ -62,47 +60,6 @@ def projectile_rect(arrow, cfg):
 def potion_rect(potion):
     pw, ph = config.POTION_SIZE
     return (potion.x, potion.y, pw, ph)
-
-
-def star_rect(star):
-    sw, sh = config.STAR_SIZE
-    return (star.x, star.y, sw, sh)
-
-
-def _random_delay(interval, rng):
-    """將固定秒數或 (最小秒, 最大秒) 區間換算為幀數（使用決定性亂數）。"""
-    if not interval:
-        return 0, rng
-    if isinstance(interval, (tuple, list)):
-        low_s, high_s = interval
-    else:
-        low_s = high_s = interval
-    if high_s <= 0:
-        return 0, rng
-    min_frames = round(low_s * config.FPS)
-    max_frames = round(high_s * config.FPS)
-    if max_frames <= min_frames:
-        return min_frames, rng
-    offset, rng = rand_below(rng, max_frames - min_frames + 1)
-    return min_frames + offset, rng
-
-
-def next_potion_delay(diff_cfg, rng):
-    """依難度設定決定下一瓶藥水掉落的間隔幀數與新亂數種子。支援固定秒數或 (最小秒, 最大秒) 隨機區間。"""
-    if not diff_cfg.get("spawn_potion", False):
-        return 0, rng
-    return _random_delay(diff_cfg.get("potion_interval", config.POTION_INTERVAL_SECONDS), rng)
-
-
-def next_star_delay(diff_cfg, rng):
-    """依難度設定決定下一顆無敵星星掉落的間隔幀數與新亂數種子。"""
-    return _random_delay(diff_cfg.get("star_interval", 0), rng)
-
-
-def spawn_star(boss, rng):
-    """在畫面上方隨機 x 生成無敵星星，保證其水平範圍不與 Boss 該瞬間的判定框重疊。"""
-    pos, rng = spawn_potion(boss, rng)
-    return Star(x=pos.x, y=pos.y), rng
 
 
 def spawn_potion(boss, rng):
@@ -159,11 +116,8 @@ def _update_logic(fighter, inputs, ground_y, opponent_cx):
     if f.action == "death":
         return replace(f, action_frame=f.action_frame + 1)
 
-    # --- 計時類：冷卻、藥水冷卻、無敵時間、衝能回復、持續傷害 ---
+    # --- 計時類：冷卻、衝能回復、持續傷害 ---
     cooldowns = tuple(max(0, v - 1) for v in f.cooldowns)
-    potion_cd = max(0, f.potion_cooldown - 1)
-    inv_frames = max(0, f.invincible_frames - 1)
-    pass_ready = f.pass_through_ready if inv_frames > 0 else True
 
     energy, energy_timer = f.energy, f.energy_timer
     if c["uses_energy"]:
@@ -178,16 +132,14 @@ def _update_logic(fighter, inputs, ground_y, opponent_cx):
     health, dot = f.health, f.dot_frames_left
     if dot > 0:
         dot -= 1
-        if dot % config.FPS == 0 and inv_frames == 0:    # 每滿 1 秒跳一次（無敵期間不扣血）
+        if dot % config.FPS == 0:                    # 每滿 1 秒跳一次
             health -= f.dot_per_tick
     if health <= 0:
         return replace(f, health=0, energy=energy, energy_timer=energy_timer, cooldowns=cooldowns,
-                       potion_cooldown=0, invincible_frames=0, pass_through_ready=True,
                        dot_frames_left=0, action="death", action_frame=0, attack_hit=False)
 
     f = replace(f, health=health, energy=energy, energy_timer=energy_timer,
-                cooldowns=cooldowns, potion_cooldown=potion_cd,
-                invincible_frames=inv_frames, pass_through_ready=pass_ready, dot_frames_left=dot)
+                cooldowns=cooldowns, dot_frames_left=dot)
 
     # --- 動作 ---
     action, frame, attack_hit = f.action, f.action_frame, f.attack_hit
@@ -255,14 +207,11 @@ def is_blocking(target, target_inputs, ground_y):
 
 
 def scaled(attacker, damage):
-    mult = config.INVINCIBLE_DAMAGE_MULT if attacker.invincible_frames > 0 else 1
-    return max(1, damage * attacker.damage_pct * mult // 100)
+    return max(1, damage * attacker.damage_pct // 100)
 
 
 def apply_hit(target, damage, blocked):
-    """直接傷害。無敵狀態：完全不扣血也不受擊硬直。防禦成立：不扣血，進入防禦硬直。沒擋到：扣血，沒死就受擊僵直。"""
-    if target.invincible_frames > 0:
-        return target
+    """直接傷害。防禦成立：不扣血，進入防禦硬直。沒擋到：扣血，沒死就受擊僵直（有 super_armor 的出招中不會被打斷）。"""
     if blocked:
         chip = damage * config.BLOCK_CHIP_PCT // 100          # 擦傷（預設 0）
         health = max(0, target.health - chip)
@@ -281,8 +230,6 @@ def apply_hit(target, damage, blocked):
 
 def apply_dot(target, spec, attacker):
     """持續傷害：持續秒數 = 總傷害 // 每秒傷害。再次命中會重新計時（不疊加）。"""
-    if target.invincible_frames > 0:
-        return target
     seconds = spec["damage"] // spec["dot_per_second"]
     return replace(target, dot_frames_left=seconds * config.FPS,
                    dot_per_tick=scaled(attacker, spec["dot_per_second"]))
@@ -291,99 +238,30 @@ def apply_dot(target, spec, attacker):
 def make_projectile(fighter, owner, skill):
     cfg = char_of(fighter)["skills"][skill]["projectile"]
     w, h = hitbox_size(fighter)
-    m = size_mult(fighter)
     foot_y = fighter.y + h
     y = foot_y - cfg["y_above_foot"]
     cx = center_x(fighter)
-    spawn_offset = cfg["spawn_offset"] * m
     if fighter.facing == config.FACING_RIGHT:
-        x = cx + spawn_offset
+        x = cx + cfg["spawn_offset"]
     else:
-        x = cx - spawn_offset - cfg["length"]
+        x = cx - cfg["spawn_offset"] - cfg["length"]
     return Projectile(x=x, y=y, direction=fighter.facing, owner=owner, skill=skill)
 
 
-def enrage_threshold(diff_cfg, max_health):
-    """回傳該難度下 Boss 觸發狂暴的血量門檻（0 表示該難度不會狂暴）。"""
-    if "enrage_hp" in diff_cfg:
-        return diff_cfg["enrage_hp"]
-    pct = diff_cfg.get("enrage_hp_pct", 0)
-    return max_health * pct // 100 if pct > 0 else 0
-
-
-def check_boss_enrage(boss, diff_cfg, ground_y):
-    """若 Boss 達到狂暴血量門檻且尚未狂暴，觸發狂暴：身形變大 2 倍（以腳底中心為基準對齊）、傷害提升 1.5 倍。"""
-    if boss.enraged or boss.action == "death" or boss.health <= 0:
-        return boss
-    threshold = enrage_threshold(diff_cfg, boss.max_health)
-    if threshold <= 0 or boss.health > threshold:
-        return boss
-
-    old_w, old_h = hitbox_size(boss)
-    old_cx = boss.x + old_w // 2
-    old_foot_y = boss.y + old_h
-
-    enraged_boss = replace(
-        boss,
-        enraged=True,
-        damage_pct=boss.damage_pct * config.ENRAGE_DAMAGE_MULT_PCT // 100,
-    )
-    new_w, new_h = hitbox_size(enraged_boss)
-    new_x = max(0, min(old_cx - new_w // 2, config.INTERNAL_WIDTH - new_w))
-    new_y = min(floor_y(enraged_boss, ground_y), old_foot_y - new_h)
-    return replace(enraged_boss, x=new_x, y=new_y)
-
-
-def _is_fully_inside_boss(player, boss):
-    """玩家判定框是否完全進入 Boss 判定框內。"""
-    px, py, pw, ph = body_rect(player)
-    bx, by, bw, bh = body_rect(boss)
-    return px >= bx and px + pw <= bx + bw and py >= by and py + ph <= by + bh
-
-
-def _is_fully_outside_boss(player, boss):
-    """玩家判定框是否完全離開 Boss 判定框（從左右任意一側或上方離開皆算）。"""
-    return not rects_overlap(body_rect(player), body_rect(boss))
-
-
-def check_invincible_pass_through(player, boss):
-    """無敵狀態下：
-    1. 當玩家判定框「完全進入」Boss 判定框的瞬間（且 pass_through_ready 為 True），立刻消耗 Boss 最大血量 5%，並將 pass_through_ready 設為 False。
-    2. 之後玩家必須從任意一側「完全離開」Boss 判定框，pass_through_ready 才會重設為 True，避免停在 Boss 判定框裡持續扣血。
-    """
-    if player.invincible_frames <= 0 or player.action == "death" or boss.action == "death":
-        return replace(player, pass_through_ready=True), boss
-
-    ready = player.pass_through_ready
-    if _is_fully_outside_boss(player, boss):
-        ready = True
-    elif ready and _is_fully_inside_boss(player, boss):
-        dmg = max(1, boss.max_health * config.INVINCIBLE_PASS_DMG_PCT // 100)
-        new_hp = max(0, boss.health - dmg)
-        if new_hp == 0:
-            boss = replace(boss, health=0, action="death", action_frame=0,
-                           attack_hit=False, dot_frames_left=0)
-        else:
-            boss = replace(boss, health=new_hp)
-        ready = False
-
-    return replace(player, pass_through_ready=ready), boss
-
-
 # ---------------------------------------------------------------- 整個遊戲
-def new_game(difficulty=config.DEFAULT_DIFFICULTY, ground_y=config.GROUND_Y):
+def new_game(difficulty=config.DEFAULT_DIFFICULTY, ground_y=config.GROUND_Y, boss=config.DEFAULT_BOSS):
+    """boss：要打哪一隻 Boss（config.CHARACTERS 裡的名字，例如 "demon" 或 "boss"）。"""
     d = config.DIFFICULTIES[difficulty]
     sw, sh = config.CHARACTERS["soldier"]["hitbox"]
-    bw, bh = config.CHARACTERS["boss"]["hitbox"]
+    bw, bh = config.CHARACTERS[boss]["hitbox"]
     p1 = make_fighter("soldier", 200, ground_y - sh, config.FACING_RIGHT)
-    boss = make_fighter("boss", config.INTERNAL_WIDTH - bw - 80, ground_y - bh, config.FACING_LEFT,
-                        max_health=d["boss_health"], damage_pct=d["damage_pct"],
-                        speed_pct=d["speed_pct"], cooldown_pct=d["cooldown_pct"])
-    potion_timer, rng = next_potion_delay(d, config.RNG_SEED)
-    star_timer, rng = next_star_delay(d, rng)
-    return GameState(fighters=(p1, boss), potion_timer=potion_timer, star_timer=star_timer,
-                     ground_y=ground_y, difficulty=difficulty, ai_index=1,
-                     ai=AIState(timer=d["start_delay"], plan="idle"), rng=rng)
+    boss_fighter = make_fighter(boss, config.INTERNAL_WIDTH - bw - 80, ground_y - bh, config.FACING_LEFT,
+                                max_health=d["boss_health"], damage_pct=d["damage_pct"],
+                                speed_pct=d["speed_pct"], cooldown_pct=d["cooldown_pct"])
+    potion_timer = config.POTION_INTERVAL_SECONDS * config.FPS if d.get("spawn_potion", False) else 0
+    return GameState(fighters=(p1, boss_fighter), potion_timer=potion_timer, ground_y=ground_y,
+                     difficulty=difficulty, ai_index=1,
+                     ai=AIState(timer=d["start_delay"], plan="idle"), rng=config.RNG_SEED)
 
 
 def step_vs_ai(state, player_inputs):
@@ -468,19 +346,13 @@ def step_game(state, inputs):
         if not hit and not off_screen:
             alive.append(replace(arrow, x=new_x))
 
-    # 5. 無敵穿越傷害與 Boss 狂暴判定
-    diff_cfg = config.DIFFICULTIES.get(state.difficulty, {})
-    player_idx = 1 - state.ai_index
-    boss_idx = state.ai_index
-    fighters[player_idx], fighters[boss_idx] = check_invincible_pass_through(
-        fighters[player_idx], fighters[boss_idx]
-    )
-    fighters[boss_idx] = check_boss_enrage(fighters[boss_idx], diff_cfg, ground_y)
-
-    # 6. 恢復藥水：依難度間隔掉落（避開 Boss 該瞬間的判定框）、落地停留、玩家觸碰回血並進入藥水冷卻
+    # 5. 恢復藥水：定時從天上掉落（避開 Boss 該瞬間的判定框）、落地停留、玩家觸碰回血 20%
     potions = list(state.potions)
     potion_timer = state.potion_timer
     rng = state.rng
+    diff_cfg = config.DIFFICULTIES.get(state.difficulty, {})
+    player_idx = 1 - state.ai_index
+    boss_idx = state.ai_index
     match_over = any(f.action == "death" for f in fighters)
 
     if diff_cfg.get("spawn_potion", False) and not match_over:
@@ -489,59 +361,21 @@ def step_game(state, inputs):
         else:
             new_potion, rng = spawn_potion(fighters[boss_idx], rng)
             potions.append(new_potion)
-            potion_timer, rng = next_potion_delay(diff_cfg, rng)
+            potion_timer = config.POTION_INTERVAL_SECONDS * config.FPS
 
     _, ph = config.POTION_SIZE
     potion_floor = ground_y - ph
-    heal_pct = diff_cfg.get("potion_heal_pct", config.POTION_HEAL_PCT)
-    cd_frames = round(diff_cfg.get("potion_cooldown", 0) * config.FPS)
     remaining_potions = []
     for p in potions:
         ny = min(potion_floor, p.y + config.POTION_FALL_SPEED)
         moved_p = replace(p, y=ny)
         player = fighters[player_idx]
-        if (player.action != "death"
-                and player.potion_cooldown == 0
-                and rects_overlap(potion_rect(moved_p), body_rect(player))):
-            heal = max(1, player.max_health * heal_pct // 100)
-            fighters[player_idx] = replace(
-                player,
-                health=min(player.max_health, player.health + heal),
-                potion_cooldown=cd_frames,
-            )
+        if player.action != "death" and rects_overlap(potion_rect(moved_p), body_rect(player)):
+            heal = max(1, player.max_health * config.POTION_HEAL_PCT // 100)
+            fighters[player_idx] = replace(player, health=min(player.max_health, player.health + heal))
         else:
             remaining_potions.append(moved_p)
 
-    # 7. 無敵星星：依難度隨機間隔掉落（避開 Boss 該瞬間的判定框）、落地停留、玩家觸碰獲得無敵狀態
-    stars = list(state.stars)
-    star_timer = state.star_timer
-    if diff_cfg.get("star_interval") and not match_over:
-        if star_timer > 1:
-            star_timer -= 1
-        else:
-            new_star, rng = spawn_star(fighters[boss_idx], rng)
-            stars.append(new_star)
-            star_timer, rng = next_star_delay(diff_cfg, rng)
-
-    _, sh = config.STAR_SIZE
-    star_floor = ground_y - sh
-    inv_duration_frames = round(diff_cfg.get("invincible_duration", 7) * config.FPS)
-    remaining_stars = []
-    for s in stars:
-        ny = min(star_floor, s.y + config.STAR_FALL_SPEED)
-        moved_s = replace(s, y=ny)
-        player = fighters[player_idx]
-        if player.action != "death" and rects_overlap(star_rect(moved_s), body_rect(player)):
-            already_inside = _is_fully_inside_boss(player, fighters[boss_idx])
-            fighters[player_idx] = replace(
-                player,
-                invincible_frames=inv_duration_frames,
-                pass_through_ready=not already_inside,
-            )
-        else:
-            remaining_stars.append(moved_s)
-
     return replace(state, fighters=tuple(fighters), projectiles=tuple(alive),
                    potions=tuple(remaining_potions), potion_timer=potion_timer,
-                   stars=tuple(remaining_stars), star_timer=star_timer,
                    rng=rng, frame=state.frame + 1)
