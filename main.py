@@ -1,12 +1,21 @@
 import pygame
 import config
+import save_data
 from core import step
 from frontend import assets, audio, keyboard, render
+
+ORDER = config.DIFFICULTY_ORDER
+
+# 畫面流程：player（輸入名字／選存檔）-> stage（選關卡）-> difficulty（選難度）-> battle（戰鬥）
+SCREEN_PLAYER = "player"
+SCREEN_STAGE = "stage"
+SCREEN_DIFFICULTY = "difficulty"
+SCREEN_BATTLE = "battle"
 
 
 def main():
     pygame.init()
-    pygame.display.set_caption("Final Project - Boss Mode")
+    pygame.display.set_caption("Final Project - Boss Rush")
     window = pygame.display.set_mode((config.INTERNAL_WIDTH, config.INTERNAL_HEIGHT))
     canvas = pygame.Surface((config.INTERNAL_WIDTH, config.INTERNAL_HEIGHT))
     clock = pygame.time.Clock()
@@ -19,12 +28,6 @@ def main():
             sprites[name] = assets.load_all_animations(name)
         return sprites[name]
 
-    def cycle_boss(current, delta):
-        order = config.BOSS_ORDER
-        if current not in order:
-            return order[0]
-        return order[(order.index(current) + delta) % len(order)]
-
     shield_frames = assets.load_shield()
     background = assets.load_background()
     sfx = audio.AudioManager()
@@ -35,10 +38,17 @@ def main():
     font_big = pygame.font.Font(None, 90)
     font_countdown = pygame.font.Font(None, 270)
 
-    difficulty = config.DEFAULT_DIFFICULTY
-    boss_name = config.DEFAULT_BOSS              # 要打哪一隻 Boss，選單裡用 A/D 或 左右鍵切換
     get_sprites("soldier")
-    get_sprites(boss_name)
+    boss_previews = {}                           # 關卡卡片上的 Boss 頭像
+    for stage in config.STAGES:
+        if stage["boss"]:
+            boss_previews[stage["boss"]] = render.make_boss_preview(get_sprites(stage["boss"]), (200, 150))
+
+    stage_index = 0                              # 目前進入的關卡
+    stage_cursor = 0                             # 關卡畫面上游標停在哪一張卡片
+    boss_name = config.STAGES[stage_index]["boss"]
+    difficulty = ORDER[0]
+    menu_index = 0
     state = step.new_game(difficulty=difficulty, boss=boss_name)
     countdown_frames = 0                         # 開戰倒數剩餘幀數（3, 2, 1）
 
@@ -47,23 +57,97 @@ def main():
     tutorial_step = 0                            # 目前教學步驟（0~3）
     tutorial_action_done = False                 # 該步驟的指定動作是否已練習過
 
-    in_menu = True                               # 開場先進入難度選單
-    menu_index = (
-        config.DIFFICULTY_ORDER.index(difficulty)
-        if difficulty in config.DIFFICULTY_ORDER
-        else 0
-    )
+    # 存檔
+    players = save_data.list_players()
+    current_player = players[0] if players else None
+    wins = losses = None
+    best_times: dict[tuple[str, str], float] = {}
+    player_input_text = ""
+    player_error = ""
+    screen = SCREEN_STAGE if current_player else SCREEN_PLAYER
+
+    battle_frames = 0
+    match_saved = False
+    match_summary = None
 
     show_hitbox = True                           # 按 F1 開關
     show_ground_line = config.SHOW_GROUND_LINE   # 按 F2 開關
     last_input = 0                               # 只在除錯輸出用
     running = True
 
+    # ------------------------------------------------------------ 存檔 / 進度
+    def refresh_player():
+        nonlocal wins, losses, best_times
+        wins = losses = None
+        best_times = {}
+        if current_player is None:
+            return
+        try:
+            stats = save_data.get_stats(current_player)
+            wins, losses = stats["wins"], stats["losses"]
+            best_times = save_data.get_best_times(current_player)
+        except save_data.SaveError:
+            pass
+
+    def unlocked_count(boss):
+        """這一關解鎖了幾個難度：EASY 一定開放，打贏前一個難度才開放下一個。"""
+        n = 1
+        while n < len(ORDER) and (boss, ORDER[n - 1]) in best_times:
+            n += 1
+        return n
+
+    def select_player(name):
+        nonlocal players, current_player, screen, player_error, stage_cursor
+        current_player = name
+        players = save_data.list_players()
+        refresh_player()
+        player_error = ""
+        stage_cursor = stage_index
+        screen = SCREEN_STAGE
+
+    def open_player_menu():
+        nonlocal screen, player_input_text, player_error
+        screen = SCREEN_PLAYER
+        player_input_text = ""
+        player_error = ""
+        sfx.play_sfx("menu_move")
+
+    def enter_stage(i):
+        nonlocal stage_index, boss_name, menu_index, screen
+        if config.STAGES[i]["boss"] is None:     # COMING SOON
+            return
+        stage_index = i
+        boss_name = config.STAGES[i]["boss"]
+        menu_index = unlocked_count(boss_name) - 1   # 游標預設停在最新解鎖的難度
+        state_preview_reset()
+        screen = SCREEN_DIFFICULTY
+        sfx.play_sfx("menu_confirm")
+
+    def state_preview_reset():
+        """選單背景顯示這一關的 Boss。"""
+        nonlocal state
+        state = step.new_game(difficulty=ORDER[menu_index], boss=boss_name)
+
+    def back_to_difficulty_menu():
+        nonlocal screen, in_tutorial, menu_index
+        if difficulty in ORDER:
+            menu_index = ORDER.index(difficulty)
+        in_tutorial = False
+        screen = SCREEN_DIFFICULTY
+        sfx.play_bgm("menu")
+
+    # ------------------------------------------------------------ 戰鬥
     def start_match(diff_key, force_tutorial=False):
-        nonlocal difficulty, state, countdown_frames, tutorial_seen, in_tutorial, tutorial_step, tutorial_action_done, in_menu
+        nonlocal difficulty, state, countdown_frames, tutorial_seen, in_tutorial, tutorial_step, tutorial_action_done
+        nonlocal screen, battle_frames, match_saved, match_summary
+        if ORDER.index(diff_key) >= unlocked_count(boss_name):   # 還沒解鎖
+            return
         difficulty = diff_key
         state = step.new_game(difficulty=difficulty, boss=boss_name)
-        in_menu = False
+        screen = SCREEN_BATTLE
+        battle_frames = 0
+        match_saved = False
+        match_summary = None
         sfx.play_bgm("battle")
         if force_tutorial or not tutorial_seen:
             tutorial_seen = True
@@ -76,9 +160,12 @@ def main():
             countdown_frames = config.COUNTDOWN_SECONDS * config.FPS
 
     def finish_tutorial():
-        nonlocal state, in_tutorial, countdown_frames
+        nonlocal state, in_tutorial, countdown_frames, battle_frames, match_saved, match_summary
         in_tutorial = False
         state = step.new_game(difficulty=difficulty, boss=boss_name)
+        battle_frames = 0
+        match_saved = False
+        match_summary = None
         countdown_frames = config.COUNTDOWN_SECONDS * config.FPS
 
     def advance_tutorial():
@@ -89,8 +176,49 @@ def main():
         else:
             finish_tutorial()
 
+    def record_match():
+        """分出勝負時寫入存檔，並產生結算畫面的訊息（時間、新紀錄、解鎖）。"""
+        nonlocal players, match_summary
+        duration_sec = round(battle_frames / config.FPS, 2)
+        p1 = state.fighters[1 - state.ai_index]
+        boss = state.fighters[state.ai_index]
+        result = "win" if boss.action == "death" and p1.action != "death" else "loss"
+        parts = [f"Time: {duration_sec:.1f}s"]
+
+        if current_player is not None:
+            prev_best = best_times.get((boss_name, difficulty))
+            was_unlocked = unlocked_count(boss_name)
+            was_all_cleared = all((boss_name, d) in best_times for d in ORDER)
+            try:
+                save_data.add_match(
+                    current_player,
+                    result=result,
+                    boss=boss_name,
+                    difficulty=difficulty,
+                    player_health=p1.health,
+                    boss_health=boss.health,
+                    enraged=boss.enraged,
+                    duration_seconds=duration_sec,
+                )
+                players = save_data.list_players()
+            except save_data.SaveError:
+                pass
+            refresh_player()
+
+            if result == "win":
+                if prev_best is None or duration_sec < prev_best:
+                    parts.append("NEW BEST!")
+                now_unlocked = unlocked_count(boss_name)
+                if now_unlocked > was_unlocked:
+                    parts.append(f"{config.DIFFICULTIES[ORDER[now_unlocked - 1]]['name']} UNLOCKED!")
+                elif not was_all_cleared and all((boss_name, d) in best_times for d in ORDER):
+                    parts.append("STAGE CLEARED!")
+        match_summary = "  |  ".join(parts)
+
+    refresh_player()
+
     while running:
-        # 1. 事件（視窗關閉、選單操作、教學 N 下一步/開始、F1/F2 除錯、H 教學、M/ESC 選單、R 重開）
+        # 1. 事件
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 running = False
@@ -100,48 +228,108 @@ def main():
                 show_ground_line = not show_ground_line
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_F3:
                 sfx.toggle_mute()
-            elif in_menu:
+
+            # ---- 玩家存檔畫面：輸入名字建立，或點選既有玩家
+            elif screen == SCREEN_PLAYER:
+                if event.type == pygame.KEYDOWN:
+                    if event.key == pygame.K_ESCAPE:
+                        if current_player is not None:
+                            screen = SCREEN_STAGE
+                            player_error = ""
+                        else:
+                            running = False
+                    elif event.key == pygame.K_BACKSPACE:
+                        player_input_text = player_input_text[:-1]
+                        player_error = ""
+                    elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                        try:
+                            created = save_data.create_player(player_input_text)
+                            sfx.play_sfx("menu_confirm")
+                            player_input_text = ""
+                            select_player(created["name"])
+                        except save_data.SaveError as e:
+                            player_error = str(e)
+                    elif event.unicode and event.unicode.isprintable() and len(player_input_text) < save_data.MAX_NAME_LENGTH:
+                        player_input_text += event.unicode
+                        player_error = ""
+                elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    for name, rect in render.get_player_option_rects(players):
+                        if rect.collidepoint(event.pos):
+                            sfx.play_sfx("menu_confirm")
+                            select_player(name)
+                            break
+
+            # ---- 關卡選擇畫面
+            elif screen == SCREEN_STAGE:
                 if event.type == pygame.KEYDOWN:
                     if event.key == pygame.K_ESCAPE:
                         running = False
-                    elif event.key in (pygame.K_UP, pygame.K_w):
-                        menu_index = (menu_index - 1) % len(config.DIFFICULTY_ORDER)
-                        sfx.play_sfx("menu_move")
-                    elif event.key in (pygame.K_DOWN, pygame.K_s):
-                        menu_index = (menu_index + 1) % len(config.DIFFICULTY_ORDER)
-                        sfx.play_sfx("menu_move")
+                    elif event.key == pygame.K_p:
+                        open_player_menu()
                     elif event.key in (pygame.K_LEFT, pygame.K_a):
-                        boss_name = cycle_boss(boss_name, -1)
+                        stage_cursor = (stage_cursor - 1) % len(config.STAGES)
                         sfx.play_sfx("menu_move")
                     elif event.key in (pygame.K_RIGHT, pygame.K_d):
-                        boss_name = cycle_boss(boss_name, 1)
+                        stage_cursor = (stage_cursor + 1) % len(config.STAGES)
                         sfx.play_sfx("menu_move")
                     elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
-                        sfx.play_sfx("menu_confirm")
-                        start_match(config.DIFFICULTY_ORDER[menu_index])
+                        enter_stage(stage_cursor)
+                elif event.type == pygame.MOUSEMOTION:
+                    for i, rect in enumerate(render.get_stage_card_rects()):
+                        if rect.collidepoint(event.pos):
+                            stage_cursor = i
+                            break
+                elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    if render.get_player_bar_rect().collidepoint(event.pos):
+                        open_player_menu()
+                    else:
+                        for i, rect in enumerate(render.get_stage_card_rects()):
+                            if rect.collidepoint(event.pos):
+                                stage_cursor = i
+                                enter_stage(i)
+                                break
+
+            # ---- 難度選擇畫面（某一關內）
+            elif screen == SCREEN_DIFFICULTY:
+                if event.type == pygame.KEYDOWN:
+                    if event.key in (pygame.K_ESCAPE, pygame.K_BACKSPACE):
+                        stage_cursor = stage_index
+                        screen = SCREEN_STAGE
+                        sfx.play_sfx("menu_move")
+                    elif event.key == pygame.K_p:
+                        open_player_menu()
+                    elif event.key in (pygame.K_UP, pygame.K_w):
+                        menu_index = (menu_index - 1) % len(ORDER)
+                        sfx.play_sfx("menu_move")
+                    elif event.key in (pygame.K_DOWN, pygame.K_s):
+                        menu_index = (menu_index + 1) % len(ORDER)
+                        sfx.play_sfx("menu_move")
+                    elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                        if menu_index < unlocked_count(boss_name):
+                            sfx.play_sfx("menu_confirm")
+                            start_match(ORDER[menu_index])
                 elif event.type == pygame.MOUSEMOTION:
                     for i, (_, rect) in enumerate(render.get_menu_option_rects()):
                         if rect.collidepoint(event.pos):
                             menu_index = i
                             break
-                elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and render.boss_arrow_hit(event.pos):
-                    boss_name = cycle_boss(boss_name, render.boss_arrow_hit(event.pos))
-                    sfx.play_sfx("menu_move")
                 elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                    for i, (key, rect) in enumerate(render.get_menu_option_rects()):
-                        if rect.collidepoint(event.pos):
-                            menu_index = i
-                            sfx.play_sfx("menu_confirm")
-                            start_match(key)
-                            break
+                    if render.get_player_bar_rect().collidepoint(event.pos):
+                        open_player_menu()
+                    else:
+                        for i, (key, rect) in enumerate(render.get_menu_option_rects()):
+                            if rect.collidepoint(event.pos):
+                                menu_index = i
+                                if i < unlocked_count(boss_name):
+                                    sfx.play_sfx("menu_confirm")
+                                    start_match(key)
+                                break
+
+            # ---- 戰鬥中
             else:
                 if event.type == pygame.KEYDOWN:
                     if event.key in (pygame.K_ESCAPE, pygame.K_m, pygame.K_TAB):
-                        if difficulty in config.DIFFICULTY_ORDER:
-                            menu_index = config.DIFFICULTY_ORDER.index(difficulty)
-                        in_tutorial = False
-                        in_menu = True
-                        sfx.play_bgm("menu")
+                        back_to_difficulty_menu()
                     elif event.key == pygame.K_h:
                         start_match(difficulty, force_tutorial=True)
                     elif in_tutorial and event.key == pygame.K_n:
@@ -154,8 +342,8 @@ def main():
                     if render.get_tutorial_next_rect().collidepoint(event.pos):
                         advance_tutorial()
 
-        # 2. 非選單狀態才推進遊戲幀
-        if not in_menu:
+        # 2. 只有戰鬥畫面才推進遊戲幀
+        if screen == SCREEN_BATTLE:
             if in_tutorial:
                 player_input = keyboard.read_input(keyboard.KEY_MAP_P1)
                 saved_timer = state.potion_timer
@@ -196,8 +384,14 @@ def main():
             else:
                 player_input = keyboard.read_input(keyboard.KEY_MAP_P1)
                 prev_state = state
+                if not any(f.action == "death" for f in state.fighters):
+                    battle_frames += 1
                 state = step.step_vs_ai(state, player_input)
                 sfx.emit_frame_events(prev_state, state)
+
+                if not match_saved and any(f.action == "death" for f in state.fighters):
+                    match_saved = True
+                    record_match()
 
                 if config.DEBUG_INPUT and player_input != last_input:
                     print(f"P1 {player_input:09b}")
@@ -217,36 +411,67 @@ def main():
             render.draw_potion(canvas, potion)
         for star in state.stars:
             render.draw_star(canvas, star, state.frame)
-        for i, fighter in enumerate(state.fighters):
+        for fighter in state.fighters:
             render.draw_fighter(canvas, get_sprites(fighter.character), fighter, state.frame)
             render.draw_shield(canvas, shield_frames, fighter)
         for proj in state.projectiles:
             render.draw_projectile(canvas, state.fighters, proj)
-        if show_hitbox:
-            for fighter in state.fighters:
-                render.draw_hitbox(canvas, fighter)
-                render.draw_attack_hitbox(canvas, fighter)
-            for proj in state.projectiles:
-                render.draw_projectile_hitbox(canvas, state.fighters, proj)
-            for potion in state.potions:
-                render.draw_potion_hitbox(canvas, potion)
-            for star in state.stars:
-                render.draw_star_hitbox(canvas, star)
-        render.draw_hud(canvas, font, state, keyboard.SKILL_LABELS)
-        render.draw_ko(canvas, font_big, font, state)
-        if not in_menu and in_tutorial:
-            render.draw_tutorial(canvas, font_menu_option, font, tutorial_step, tutorial_action_done)
-        elif not in_menu and countdown_frames > 0:
-            render.draw_countdown(canvas, font_countdown, countdown_frames)
-        if in_menu:
+
+        if screen == SCREEN_BATTLE:
+            if show_hitbox:
+                for fighter in state.fighters:
+                    render.draw_hitbox(canvas, fighter)
+                    render.draw_attack_hitbox(canvas, fighter)
+                for proj in state.projectiles:
+                    render.draw_projectile_hitbox(canvas, state.fighters, proj)
+                for potion in state.potions:
+                    render.draw_potion_hitbox(canvas, potion)
+                for star in state.stars:
+                    render.draw_star_hitbox(canvas, star)
+            render.draw_hud(canvas, font, state, keyboard.SKILL_LABELS)
+            render.draw_ko(canvas, font_big, font, state, match_summary)
+            if in_tutorial:
+                render.draw_tutorial(canvas, font_menu_option, font, tutorial_step, tutorial_action_done)
+            elif countdown_frames > 0:
+                render.draw_countdown(canvas, font_countdown, countdown_frames)
+        elif screen == SCREEN_PLAYER:
+            render.draw_player_menu(
+                canvas,
+                font_menu_title,
+                font_menu_option,
+                font,
+                players,
+                current_player,
+                player_input_text,
+                player_error,
+                can_cancel=(current_player is not None),
+            )
+        elif screen == SCREEN_STAGE:
+            render.draw_stage_menu(
+                canvas,
+                font_menu_title,
+                font_menu_option,
+                font,
+                stage_cursor,
+                current_player,
+                wins,
+                losses,
+                best_times,
+                boss_previews,
+            )
+        elif screen == SCREEN_DIFFICULTY:
             render.draw_difficulty_menu(
                 canvas,
                 font_menu_title,
                 font_menu_option,
                 font,
                 menu_index,
-                difficulty,
-                boss_name,
+                stage_index,
+                unlocked_count(boss_name),
+                best_times,
+                player_name=current_player,
+                wins=wins,
+                losses=losses,
             )
 
         window.blit(canvas, (0, 0))

@@ -184,8 +184,16 @@ CHARACTERS: dict[str, dict[str, Any]] = {
 
 # ===== Boss 選擇（難度選單裡用 A / D 或 左右鍵 切換）=====
 # 這裡的名字就是 CHARACTERS 裡的名字："boss" 是 Blood Monster，"demon" 是 Demon
-DEFAULT_BOSS = "demon"
-BOSS_ORDER = ("demon", "boss")
+DEFAULT_BOSS = "boss"
+
+# ===== 闖關模式 =====
+# 一關 = 一隻 Boss，每關都有 DIFFICULTY_ORDER 的四個難度；打贏一個難度就解鎖同一關的下一個難度。
+# 三個關卡一開始全部開放。boss 填 None = 還沒做好，關卡畫面顯示成上鎖的 COMING SOON。
+STAGES: tuple[dict[str, Any], ...] = (
+    {"name": "STAGE 1", "boss": "boss"},     # Blood Monster
+    {"name": "STAGE 2", "boss": "demon"},    # Demon
+    {"name": "STAGE 3", "boss": None},       # 第三隻 Boss 之後再匯入
+)
 
 # =====================================================================
 # 難度：只改參數，不用改程式。透過主畫面難度選單切換（會重新開始）

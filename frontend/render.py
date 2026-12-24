@@ -319,12 +319,28 @@ def draw_hud(canvas, font, state, skill_labels):
     )
 
 
-def draw_ko(canvas, font_big, font, state):
+def draw_ko(canvas, font_big, font, state, match_summary=None):
     if any(f.action == "death" for f in state.fighters):
-        ko = font_big.render("KO", True, (255, 230, 90))
-        canvas.blit(ko, ko.get_rect(center=(config.INTERNAL_WIDTH // 2, 230)))
+        player_idx = 1 - state.ai_index
+        boss_idx = state.ai_index
+        p1_dead = state.fighters[player_idx].action == "death"
+        boss_dead = state.fighters[boss_idx].action == "death"
+        if boss_dead and not p1_dead:
+            title_text, title_color = "VICTORY!", (115, 240, 145)
+        elif p1_dead and not boss_dead:
+            title_text, title_color = "DEFEAT", (245, 95, 95)
+        else:
+            title_text, title_color = "KO", (255, 230, 90)
+
+        ko = font_big.render(title_text, True, title_color)
+        canvas.blit(ko, ko.get_rect(center=(config.INTERNAL_WIDTH // 2, 215)))
+
+        if match_summary:
+            summary_surf = font.render(match_summary, True, (255, 230, 120))
+            canvas.blit(summary_surf, summary_surf.get_rect(center=(config.INTERNAL_WIDTH // 2, 260)))
+
         hint = font.render("press R to restart  |  press M or ESC for difficulty menu", True, (240, 240, 240))
-        canvas.blit(hint, hint.get_rect(center=(config.INTERNAL_WIDTH // 2, 275)))
+        canvas.blit(hint, hint.get_rect(center=(config.INTERNAL_WIDTH // 2, 290 if match_summary else 270)))
 
 
 def draw_countdown(canvas, font_countdown, countdown_frames):
@@ -356,7 +372,7 @@ def get_menu_option_rects():
     gap = 14
     count = len(config.DIFFICULTY_ORDER)
     total_h = count * btn_h + max(0, count - 1) * gap
-    start_y = (config.INTERNAL_HEIGHT - total_h) // 2 + 55      # 往下挪一點，上方留位置給 Boss 選擇列
+    start_y = (config.INTERNAL_HEIGHT - total_h) // 2 + 75      # 往下挪一點，上方留位置給關卡名稱與 Boss 名稱
     x = (config.INTERNAL_WIDTH - btn_w) // 2
 
     rects = []
@@ -366,96 +382,269 @@ def get_menu_option_rects():
     return rects
 
 
-def get_boss_arrow_rects():
-    """Boss 選擇列左右兩個箭頭的點擊範圍。"""
+def get_player_bar_rect():
+    """選單上方玩家資訊列的點擊範圍（點擊可切換／新增玩家）。"""
+    return pygame.Rect((config.INTERNAL_WIDTH - 480) // 2, 10, 480, 34)
+
+
+def get_player_option_rects(players):
+    """回傳玩家選擇清單中每個玩家按鈕的 (player_name, pygame.Rect)。"""
     cx = config.INTERNAL_WIDTH // 2
-    y = 168 - 16
-    return pygame.Rect(cx - 190, y, 44, 32), pygame.Rect(cx + 146, y, 44, 32)
+    btn_w, btn_h, gap = 360, 36, 8
+    x = cx - btn_w // 2
+    start_y = 228
+    return [(name, pygame.Rect(x, start_y + i * (btn_h + gap), btn_w, btn_h))
+            for i, name in enumerate(players[:5])]
 
 
-def boss_arrow_hit(pos):
-    """滑鼠點在 Boss 選擇列的哪個箭頭：-1 左、+1 右、0 都不是。"""
-    left, right = get_boss_arrow_rects()
-    if left.collidepoint(pos):
-        return -1
-    if right.collidepoint(pos):
-        return 1
-    return 0
-
-
-def draw_difficulty_menu(canvas, font_title, font_option, font_small, selected_index, current_difficulty,
-                         boss_name=None):
-    """繪製半透明遮罩與難度選擇選單。boss_name：目前選的 Boss（顯示在難度按鈕上方）。"""
+def _dim_overlay(canvas, alpha=205):
     overlay = pygame.Surface((config.INTERNAL_WIDTH, config.INTERNAL_HEIGHT), pygame.SRCALPHA)
-    overlay.fill((10, 12, 18, 205))
+    overlay.fill((10, 12, 18, alpha))
     canvas.blit(overlay, (0, 0))
 
+
+def _draw_player_bar(canvas, font_small, player_name, wins=None, losses=None):
+    """頂端玩家資訊列（點擊或按 P 切換／新增玩家）。"""
+    bar_rect = get_player_bar_rect()
+    pygame.draw.rect(canvas, (30, 34, 48), bar_rect, border_radius=8)
+    pygame.draw.rect(canvas, (95, 115, 155), bar_rect, 1, border_radius=8)
+    p_label = f"PLAYER: {player_name}" if player_name else "PLAYER: (None)"
+    p_surf = font_small.render(p_label, True, (130, 225, 255))
+    canvas.blit(p_surf, (bar_rect.x + 12, bar_rect.y + 9))
+    if wins is not None:
+        stat_str = f"W:{wins}  L:{losses}   [P: Switch]"
+    else:
+        stat_str = "[P: Switch]"
+    stat_surf = font_small.render(stat_str, True, (205, 210, 225))
+    canvas.blit(stat_surf, (bar_rect.right - stat_surf.get_width() - 12, bar_rect.y + 9))
+
+
+def _boss_display_name(boss_name):
+    return config.CHARACTERS.get(boss_name, {}).get("display_name", boss_name or "???")
+
+
+# ---------------------------------------------------------------- 關卡選擇
+def make_boss_preview(animations, max_size):
+    """從 Boss 待機動畫第一格裁掉透明邊，縮成關卡卡片上的小頭像。失敗回傳 None。"""
+    try:
+        frame = animations["idle"]["left"][0]
+    except (KeyError, IndexError, TypeError):
+        return None
+    bbox = frame.get_bounding_rect()
+    if bbox.w == 0 or bbox.h == 0:
+        return None
+    cropped = frame.subsurface(bbox).copy()
+    scale = min(max_size[0] / bbox.w, max_size[1] / bbox.h)
+    size = (max(1, int(bbox.w * scale)), max(1, int(bbox.h * scale)))
+    return pygame.transform.smoothscale(cropped, size)
+
+
+def get_stage_card_rects():
+    """回傳每張關卡卡片的 pygame.Rect，供繪圖與滑鼠點擊共用。"""
+    count = len(config.STAGES)
+    card_w, card_h, gap = 250, 310, 26
+    total_w = count * card_w + max(0, count - 1) * gap
+    x0 = (config.INTERNAL_WIDTH - total_w) // 2
+    y = 130
+    return [pygame.Rect(x0 + i * (card_w + gap), y, card_w, card_h) for i in range(count)]
+
+
+def _draw_lock(canvas, center, color):
+    cx, cy = center
+    body = pygame.Rect(0, 0, 54, 42)
+    body.midtop = (cx, cy - 4)
+    pygame.draw.arc(canvas, color, pygame.Rect(cx - 19, cy - 38, 38, 46), 0, 3.1416, 6)
+    pygame.draw.line(canvas, color, (cx - 17, cy - 15), (cx - 17, cy - 2), 6)
+    pygame.draw.line(canvas, color, (cx + 16, cy - 15), (cx + 16, cy - 2), 6)
+    pygame.draw.rect(canvas, color, body, border_radius=6)
+    pygame.draw.circle(canvas, (24, 26, 36), (cx, cy + 14), 6)
+
+
+def draw_stage_menu(canvas, font_title, font_option, font_small, selected_index, player_name,
+                    wins, losses, best_times, boss_previews):
+    """闖關模式的關卡選擇畫面。best_times：{(boss, difficulty): 秒}，用來畫每關的通關進度。"""
+    _dim_overlay(canvas, 215)
+    _draw_player_bar(canvas, font_small, player_name, wins, losses)
     cx = config.INTERNAL_WIDTH // 2
 
-    # 選單外框面板
+    title_surf = font_title.render("SELECT STAGE", True, (255, 225, 100))
+    canvas.blit(title_surf, title_surf.get_rect(center=(cx, 78)))
+    sub_surf = font_small.render("Each stage has 4 difficulties - clear one to unlock the next", True, (180, 185, 200))
+    canvas.blit(sub_surf, sub_surf.get_rect(center=(cx, 110)))
+
+    for i, (stage, rect) in enumerate(zip(config.STAGES, get_stage_card_rects())):
+        boss = stage.get("boss")
+        is_selected = (i == selected_index)
+        playable = boss is not None
+
+        bg = (40, 46, 64) if (is_selected and playable) else ((30, 31, 38) if not playable else (30, 33, 44))
+        border = (255, 225, 100) if is_selected else (80, 85, 100)
+        pygame.draw.rect(canvas, bg, rect, border_radius=12)
+        pygame.draw.rect(canvas, border, rect, 3 if is_selected else 1, border_radius=12)
+
+        name_surf = font_option.render(stage.get("name", f"STAGE {i + 1}"), True,
+                                       (255, 225, 100) if playable else (120, 120, 130))
+        canvas.blit(name_surf, name_surf.get_rect(center=(rect.centerx, rect.y + 24)))
+
+        if not playable:
+            _draw_lock(canvas, (rect.centerx, rect.y + 140), (110, 110, 125))
+            cs = font_option.render("COMING SOON", True, (150, 150, 165))
+            canvas.blit(cs, cs.get_rect(center=(rect.centerx, rect.y + 228)))
+            continue
+
+        boss_surf = font_small.render(_boss_display_name(boss).upper(), True, (255, 150, 150))
+        canvas.blit(boss_surf, boss_surf.get_rect(center=(rect.centerx, rect.y + 50)))
+
+        preview = boss_previews.get(boss) if boss_previews else None
+        if preview is not None:
+            canvas.blit(preview, preview.get_rect(center=(rect.centerx, rect.y + 145)))
+
+        # 四個難度的通關進度方塊
+        cleared = [(boss, d) in best_times for d in config.DIFFICULTY_ORDER]
+        dot_w, dot_h, gap = 44, 10, 8
+        total = len(cleared) * dot_w + (len(cleared) - 1) * gap
+        dx = rect.centerx - total // 2
+        for k, (diff, done) in enumerate(zip(config.DIFFICULTY_ORDER, cleared)):
+            color = DIFF_COLORS.get(diff, (200, 200, 200)) if done else (60, 63, 78)
+            pygame.draw.rect(canvas, color, (dx + k * (dot_w + gap), rect.y + 248, dot_w, dot_h), border_radius=3)
+
+        n = sum(cleared)
+        if n == len(cleared):
+            prog_text, prog_color = "ALL CLEARED!", (115, 240, 145)
+        else:
+            prog_text, prog_color = f"{n} / {len(cleared)} CLEARED", (200, 205, 220)
+        prog = font_small.render(prog_text, True, prog_color)
+        canvas.blit(prog, prog.get_rect(center=(rect.centerx, rect.y + 280)))
+
+    hint = font_small.render("A/D or Left/Right: Select   |   Enter/Space or Click: Enter   |   ESC: Quit",
+                             True, (170, 175, 190))
+    canvas.blit(hint, hint.get_rect(center=(cx, 470)))
+
+
+# ---------------------------------------------------------------- 難度選擇（某一關內）
+def draw_difficulty_menu(canvas, font_title, font_option, font_small, selected_index, stage_index,
+                         unlocked_count, best_times, player_name=None, wins=None, losses=None):
+    """某一關的難度選單。前 unlocked_count 個難度可以玩，其餘顯示 LOCKED。"""
+    _dim_overlay(canvas, 205)
+    _draw_player_bar(canvas, font_small, player_name, wins, losses)
+    cx = config.INTERNAL_WIDTH // 2
+    stage = config.STAGES[stage_index]
+    boss = stage.get("boss")
+
     panel_rect = pygame.Rect(0, 0, 480, 450)
-    panel_rect.center = (cx, config.INTERNAL_HEIGHT // 2 + 5)
+    panel_rect.center = (cx, config.INTERNAL_HEIGHT // 2 + 25)
     pygame.draw.rect(canvas, (24, 26, 36), panel_rect, border_radius=12)
     pygame.draw.rect(canvas, (90, 95, 115), panel_rect, 2, border_radius=12)
 
-    # 標題與副標題
-    title_surf = font_title.render("SELECT DIFFICULTY", True, (255, 225, 100))
-    canvas.blit(title_surf, title_surf.get_rect(center=(cx, panel_rect.top + 48)))
+    title_surf = font_title.render(stage.get("name", f"STAGE {stage_index + 1}"), True, (255, 225, 100))
+    canvas.blit(title_surf, title_surf.get_rect(center=(cx, panel_rect.top + 34)))
+    boss_surf = font_option.render(f"BOSS:  {_boss_display_name(boss).upper()}", True, (255, 150, 150))
+    canvas.blit(boss_surf, boss_surf.get_rect(center=(cx, panel_rect.top + 68)))
+    sub_surf = font_small.render("Clear a difficulty to unlock the next one", True, (180, 185, 200))
+    canvas.blit(sub_surf, sub_surf.get_rect(center=(cx, panel_rect.top + 94)))
 
-    sub_surf = font_small.render("Choose Boss difficulty to start battle", True, (180, 185, 200))
-    canvas.blit(sub_surf, sub_surf.get_rect(center=(cx, panel_rect.top + 82)))
-
-    # Boss 選擇列：< BOSS: DEMON >
-    if boss_name is not None:
-        boss_cfg = config.CHARACTERS.get(boss_name, {})
-        label = f"BOSS:  {boss_cfg.get('display_name', boss_name).upper()}"
-        label_surf = font_option.render(label, True, (255, 150, 150))
-        canvas.blit(label_surf, label_surf.get_rect(center=(cx, panel_rect.top + 118)))
-        for arrow_rect, symbol in zip(get_boss_arrow_rects(), ("<", ">")):
-            pygame.draw.rect(canvas, (44, 48, 64), arrow_rect, border_radius=6)
-            pygame.draw.rect(canvas, (110, 115, 140), arrow_rect, 1, border_radius=6)
-            sym = font_option.render(symbol, True, (230, 230, 240))
-            canvas.blit(sym, sym.get_rect(center=arrow_rect.center))
-
-    # 難度按鈕
+    order = config.DIFFICULTY_ORDER
     for i, (key, rect) in enumerate(get_menu_option_rects()):
         info = config.DIFFICULTIES.get(key, {})
         name = info.get("name", key.upper())
         accent = DIFF_COLORS.get(key, (200, 200, 200))
         is_selected = (i == selected_index)
+        locked = i >= unlocked_count
+        best = best_times.get((boss, key))
 
-        bg_color = (48, 54, 74) if is_selected else (34, 37, 48)
-        border_color = accent if is_selected else (75, 80, 96)
-        border_w = 3 if is_selected else 1
-
+        if locked:
+            bg_color = (36, 36, 42) if is_selected else (28, 29, 34)
+            border_color = (120, 120, 130) if is_selected else (60, 62, 72)
+        else:
+            bg_color = (48, 54, 74) if is_selected else (34, 37, 48)
+            border_color = accent if is_selected else (75, 80, 96)
         pygame.draw.rect(canvas, bg_color, rect, border_radius=8)
-        pygame.draw.rect(canvas, border_color, rect, border_w, border_radius=8)
+        pygame.draw.rect(canvas, border_color, rect, 3 if is_selected else 1, border_radius=8)
 
-        # 左側難度名稱（選中時加上箭頭指示）
         prefix = "> " if is_selected else "  "
-        name_color = accent if is_selected else (220, 220, 230)
+        if locked:
+            name_color = (110, 110, 120)
+        else:
+            name_color = accent if is_selected else (220, 220, 230)
         name_surf = font_option.render(f"{prefix}{name}", True, name_color)
         canvas.blit(name_surf, (rect.x + 16, rect.y + 10))
 
-        # 若為目前進行中的難度，標註 CURRENT
-        if key == current_difficulty:
-            tag_surf = font_small.render("ACTIVE", True, (150, 210, 160))
-            canvas.blit(tag_surf, (rect.right - tag_surf.get_width() - 16, rect.y + 10))
+        if locked:
+            tag_text, tag_color = "LOCKED", (150, 150, 160)
+            detail = f"Clear {config.DIFFICULTIES[order[i - 1]]['name']} to unlock"
+            detail_color = (110, 110, 120)
+        else:
+            if best is not None:
+                tag_text, tag_color = f"CLEARED  {best:.1f}s", (115, 240, 145)
+            else:
+                tag_text, tag_color = "NEW", (255, 225, 100)
+            detail = (f"Boss HP: {info.get('boss_health', 300)}   |   DMG: {info.get('damage_pct', 100)}%"
+                      f"   |   SPD: {info.get('speed_pct', 100)}%")
+            detail_color = (215, 220, 235) if is_selected else (145, 150, 165)
 
-        # 下方簡要數值預覽
-        hp = info.get("boss_health", 300)
-        dmg = info.get("damage_pct", 100)
-        spd = info.get("speed_pct", 100)
-        stats_text = f"Boss HP: {hp}   |   DMG: {dmg}%   |   SPD: {spd}%"
-        stats_color = (215, 220, 235) if is_selected else (145, 150, 165)
-        stats_surf = font_small.render(stats_text, True, stats_color)
-        canvas.blit(stats_surf, (rect.x + 32, rect.y + 33))
+        tag_surf = font_small.render(tag_text, True, tag_color)
+        canvas.blit(tag_surf, (rect.right - tag_surf.get_width() - 16, rect.y + 10))
+        detail_surf = font_small.render(detail, True, detail_color)
+        canvas.blit(detail_surf, (rect.x + 32, rect.y + 33))
 
-    # 底部操作提示
-    for line, dy in (("W/S or Up/Down: Difficulty   |   A/D or Left/Right: Boss", 30),
-                     ("Enter/Space or Click: Start   |   ESC: Quit", 12)):
+    for line, dy in (("W/S or Up/Down: Difficulty   |   P: Player", 30),
+                     ("Enter/Space or Click: Start   |   ESC: Back to stages", 12)):
         hint_surf = font_small.render(line, True, (170, 175, 190))
         canvas.blit(hint_surf, hint_surf.get_rect(center=(cx, panel_rect.bottom - dy)))
+
+
+def draw_player_menu(canvas, font_title, font_option, font_small, players, current_player,
+                     input_text, error_msg="", can_cancel=True):
+    """繪製玩家存檔選擇／建立面板。"""
+    overlay = pygame.Surface((config.INTERNAL_WIDTH, config.INTERNAL_HEIGHT), pygame.SRCALPHA)
+    overlay.fill((10, 12, 18, 215))
+    canvas.blit(overlay, (0, 0))
+
+    cx = config.INTERNAL_WIDTH // 2
+    panel_rect = pygame.Rect(0, 0, 480, 420)
+    panel_rect.center = (cx, config.INTERNAL_HEIGHT // 2)
+    pygame.draw.rect(canvas, (24, 26, 36), panel_rect, border_radius=12)
+    pygame.draw.rect(canvas, (90, 95, 115), panel_rect, 2, border_radius=12)
+
+    title_surf = font_title.render("PLAYER PROFILE", True, (130, 225, 255))
+    canvas.blit(title_surf, title_surf.get_rect(center=(cx, panel_rect.top + 40)))
+
+    sub_surf = font_small.render("Type a new name and press Enter, or click an existing player", True, (180, 185, 200))
+    canvas.blit(sub_surf, sub_surf.get_rect(center=(cx, panel_rect.top + 72)))
+
+    # 名稱輸入框
+    input_rect = pygame.Rect(cx - 180, panel_rect.top + 96, 360, 38)
+    pygame.draw.rect(canvas, (16, 18, 26), input_rect, border_radius=6)
+    pygame.draw.rect(canvas, (130, 225, 255), input_rect, 2, border_radius=6)
+    cursor = "_" if (pygame.time.get_ticks() // 450) % 2 == 0 else ""
+    display_text = input_text + cursor if input_text else f"Enter name (max 12){cursor}"
+    text_color = (240, 245, 255) if input_text else (110, 120, 140)
+    input_surf = font_option.render(display_text, True, text_color)
+    canvas.blit(input_surf, (input_rect.x + 12, input_rect.y + 8))
+
+    if error_msg:
+        err_surf = font_small.render(error_msg, True, (255, 110, 110))
+        canvas.blit(err_surf, err_surf.get_rect(center=(cx, input_rect.bottom + 16)))
+
+    # 既有玩家清單（最多顯示最近 5 位）
+    list_label = font_small.render("SAVED PLAYERS" if players else "No saved players yet", True, (170, 175, 195))
+    canvas.blit(list_label, list_label.get_rect(center=(cx, 210)))
+
+    for name, rect in get_player_option_rects(players):
+        is_current = (name == current_player)
+        bg = (45, 58, 82) if is_current else (34, 37, 48)
+        border = (130, 225, 255) if is_current else (75, 80, 96)
+        pygame.draw.rect(canvas, bg, rect, border_radius=6)
+        pygame.draw.rect(canvas, border, rect, 2 if is_current else 1, border_radius=6)
+        name_surf = font_option.render(name, True, (240, 245, 255))
+        canvas.blit(name_surf, (rect.x + 14, rect.y + 7))
+        if is_current:
+            tag = font_small.render("ACTIVE", True, (130, 225, 255))
+            canvas.blit(tag, (rect.right - tag.get_width() - 12, rect.y + 10))
+
+    hint_text = "Enter: Create  |  Click: Select  |  ESC: Back" if can_cancel else "Enter: Create player to begin"
+    hint_surf = font_small.render(hint_text, True, (170, 175, 190))
+    canvas.blit(hint_surf, hint_surf.get_rect(center=(cx, panel_rect.bottom - 18)))
 
 
 # ---------------------------------------------------------------- 互動式新手教學
