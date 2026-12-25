@@ -30,6 +30,7 @@ def main():
 
     shield_frames = assets.load_shield()
     background = assets.load_background()
+    menu_background = assets.load_background(config.MENU_BACKGROUND_FILE)
     sfx = audio.AudioManager()
     sfx.play_bgm("menu")
     font = pygame.font.Font(None, 22)
@@ -39,10 +40,13 @@ def main():
     font_countdown = pygame.font.Font(None, 270)
 
     get_sprites("soldier")
-    boss_previews = {}                           # 關卡卡片上的 Boss 頭像
-    for stage in config.STAGES:
+    boss_previews = {}                           # 大地圖上的 Boss 待機動畫
+    for i, stage in enumerate(config.STAGES):
         if stage["boss"]:
-            boss_previews[stage["boss"]] = render.make_boss_preview(get_sprites(stage["boss"]), (200, 150))
+            _, _, facing = render.STAGE_MAP_SPOTS[i] if i < len(render.STAGE_MAP_SPOTS) else (0, 0, "left")
+            boss_previews[stage["boss"]] = render.make_boss_preview(
+                get_sprites(stage["boss"]), (96, 92), facing=facing
+            )
 
     stage_index = 0                              # 目前進入的關卡
     stage_cursor = 0                             # 關卡畫面上游標停在哪一張卡片
@@ -65,6 +69,10 @@ def main():
     player_input_text = ""
     player_error = ""
     screen = SCREEN_STAGE if current_player else SCREEN_PLAYER
+    if screen == SCREEN_PLAYER:
+        pygame.key.start_text_input()
+    else:
+        pygame.key.stop_text_input()
 
     battle_frames = 0
     match_saved = False
@@ -104,12 +112,14 @@ def main():
         player_error = ""
         stage_cursor = stage_index
         screen = SCREEN_STAGE
+        pygame.key.stop_text_input()
 
     def open_player_menu():
         nonlocal screen, player_input_text, player_error
         screen = SCREEN_PLAYER
         player_input_text = ""
         player_error = ""
+        pygame.key.start_text_input()
         sfx.play_sfx("menu_move")
 
     def enter_stage(i):
@@ -236,6 +246,7 @@ def main():
                         if current_player is not None:
                             screen = SCREEN_STAGE
                             player_error = ""
+                            pygame.key.stop_text_input()
                         else:
                             running = False
                     elif event.key == pygame.K_BACKSPACE:
@@ -398,26 +409,26 @@ def main():
                 last_input = player_input
 
         # 3. 繪圖（只讀狀態，不改狀態）
-        render.draw_background(canvas, background)
-        if show_ground_line:
-            pygame.draw.line(
-                canvas,
-                config.GROUND_COLOR,
-                (0, config.GROUND_Y),
-                (config.INTERNAL_WIDTH, config.GROUND_Y),
-                2,
-            )
-        for potion in state.potions:
-            render.draw_potion(canvas, potion)
-        for star in state.stars:
-            render.draw_star(canvas, star, state.frame)
-        for fighter in state.fighters:
-            render.draw_fighter(canvas, get_sprites(fighter.character), fighter, state.frame)
-            render.draw_shield(canvas, shield_frames, fighter)
-        for proj in state.projectiles:
-            render.draw_projectile(canvas, state.fighters, proj, state.frame)
-
         if screen == SCREEN_BATTLE:
+            render.draw_background(canvas, background)
+            if show_ground_line:
+                pygame.draw.line(
+                    canvas,
+                    config.GROUND_COLOR,
+                    (0, config.GROUND_Y),
+                    (config.INTERNAL_WIDTH, config.GROUND_Y),
+                    2,
+                )
+            for potion in state.potions:
+                render.draw_potion(canvas, potion)
+            for star in state.stars:
+                render.draw_star(canvas, star, state.frame)
+            for fighter in state.fighters:
+                render.draw_fighter(canvas, get_sprites(fighter.character), fighter, state.frame)
+                render.draw_shield(canvas, shield_frames, fighter)
+            for proj in state.projectiles:
+                render.draw_projectile(canvas, state.fighters, proj, state.frame)
+
             if show_hitbox:
                 for fighter in state.fighters:
                     render.draw_hitbox(canvas, fighter)
@@ -434,45 +445,47 @@ def main():
                 render.draw_tutorial(canvas, font_menu_option, font, tutorial_step, tutorial_action_done)
             elif countdown_frames > 0:
                 render.draw_countdown(canvas, font_countdown, countdown_frames)
-        elif screen == SCREEN_PLAYER:
-            render.draw_player_menu(
-                canvas,
-                font_menu_title,
-                font_menu_option,
-                font,
-                players,
-                current_player,
-                player_input_text,
-                player_error,
-                can_cancel=(current_player is not None),
-            )
-        elif screen == SCREEN_STAGE:
-            render.draw_stage_menu(
-                canvas,
-                font_menu_title,
-                font_menu_option,
-                font,
-                stage_cursor,
-                current_player,
-                wins,
-                losses,
-                best_times,
-                boss_previews,
-            )
-        elif screen == SCREEN_DIFFICULTY:
-            render.draw_difficulty_menu(
-                canvas,
-                font_menu_title,
-                font_menu_option,
-                font,
-                menu_index,
-                stage_index,
-                unlocked_count(boss_name),
-                best_times,
-                player_name=current_player,
-                wins=wins,
-                losses=losses,
-            )
+        else:
+            render.draw_background(canvas, menu_background)
+            if screen == SCREEN_PLAYER:
+                render.draw_player_menu(
+                    canvas,
+                    font_menu_title,
+                    font_menu_option,
+                    font,
+                    players,
+                    current_player,
+                    player_input_text,
+                    player_error,
+                    can_cancel=(current_player is not None),
+                )
+            elif screen == SCREEN_STAGE:
+                render.draw_stage_menu(
+                    canvas,
+                    font_menu_title,
+                    font_menu_option,
+                    font,
+                    stage_cursor,
+                    current_player,
+                    wins,
+                    losses,
+                    best_times,
+                    boss_previews,
+                )
+            elif screen == SCREEN_DIFFICULTY:
+                render.draw_difficulty_menu(
+                    canvas,
+                    font_menu_title,
+                    font_menu_option,
+                    font,
+                    menu_index,
+                    stage_index,
+                    unlocked_count(boss_name),
+                    best_times,
+                    player_name=current_player,
+                    wins=wins,
+                    losses=losses,
+                )
 
         window.blit(canvas, (0, 0))
         pygame.display.flip()

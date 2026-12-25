@@ -277,6 +277,7 @@ DIFFICULTIES: dict[str, dict[str, Any]] = {
 # ===== 背景 =====
 BACKGROUND_DIR = "assets/backgrounds"    # 要和你實際的資料夾名稱一致（asset 或 assets）
 BACKGROUND_FILE = "bg_stage1.png"
+MENU_BACKGROUND_FILE = "bg_menu.jpg"
 SHOW_GROUND_LINE = True                  # 白色地板線（除錯用）。遊戲中按 F2 也能開關
 
 # ===== 音效與音樂 =====
