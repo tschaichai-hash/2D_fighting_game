@@ -415,7 +415,7 @@ def main():
             render.draw_fighter(canvas, get_sprites(fighter.character), fighter, state.frame)
             render.draw_shield(canvas, shield_frames, fighter)
         for proj in state.projectiles:
-            render.draw_projectile(canvas, state.fighters, proj)
+            render.draw_projectile(canvas, state.fighters, proj, state.frame)
 
         if screen == SCREEN_BATTLE:
             if show_hitbox:

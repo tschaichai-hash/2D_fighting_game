@@ -180,6 +180,39 @@ CHARACTERS: dict[str, dict[str, Any]] = {
                                        "color": (205, 205, 225), "edge_color": (255, 255, 255)}},
         },
     },
+    # ---- Skeleton Knight：第三關 Boss，持盾劍士 + 旋轉光球 ----
+    "skeleton": {
+        "display_name": "Skeleton Knight",
+        "dir": "assets/characters",
+        "frame_size": 150, "scale": 4, "anchor": (76, 101),
+        "hitbox": (100, 165),
+        "max_health": 300, "uses_energy": False, "max_energy": 0,   # 血量實際值由難度決定
+        "move_speed": 6,                                            # 速度最快，適合第三關
+        "can_jump": False, "can_block": False, "super_armor": True,
+        "ai": {"melee": "attack1", "ranged": "attack2"},
+        "animations": {
+            "idle":    {"file": "Skeleton_Idle.png",     "frames": 4, "hold": 8},
+            "walk":    {"file": "Skeleton_Walk.png",     "frames": 6, "hold": 5},
+            "attack1": {"file": "Skeleton_Attack01.png", "frames": 6, "hold": 5, "loop": False},
+            "attack2": {"file": "Skeleton_Attack02.png", "frames": 6, "hold": 5, "loop": False},
+            "hurt":    {"file": "Skeleton_Hurt.png",     "frames": 4, "hold": 4, "loop": False},
+            "death":   {"file": "Skeleton_Death.png",    "frames": 5, "hold": 10, "loop": False},
+        },
+        "skill_order": ("attack1", "attack2"),
+        "skills": {
+            # 持盾突刺斬：第 3~5 格有判定
+            "attack1": {"input": INPUT_SKILL1, "type": "melee", "cooldown": 1.8, "cost": 0,
+                        "damage": 11, "active_frames": (3, 6), "reach": 115},
+            # 旋轉光球：第 3 格放出 Skeleton_Orb.png
+            "attack2": {"input": INPUT_SKILL2, "type": "ranged", "cooldown": 4.5, "cost": 0,
+                        "damage": 14, "release_frame": 3,
+                        "projectile": {"style": "orb", "sprite": "assets/effects/Skeleton_Orb.png",
+                                       "frame_size": (92, 102), "frames": 3,
+                                       "speed": 10, "length": 44, "height": 44,
+                                       "y_above_foot": 80, "spawn_offset": 85,
+                                       "color": (220, 235, 255)}},
+        },
+    },
 }
 
 # ===== Boss 選擇（難度選單裡用 A / D 或 左右鍵 切換）=====
@@ -192,7 +225,7 @@ DEFAULT_BOSS = "boss"
 STAGES: tuple[dict[str, Any], ...] = (
     {"name": "STAGE 1", "boss": "boss"},     # Blood Monster
     {"name": "STAGE 2", "boss": "demon"},    # Demon
-    {"name": "STAGE 3", "boss": None},       # 第三隻 Boss 之後再匯入
+    {"name": "STAGE 3", "boss": "skeleton"}, # Skeleton Knight
 )
 
 # =====================================================================

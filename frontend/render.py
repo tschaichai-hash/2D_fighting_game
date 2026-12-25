@@ -62,13 +62,48 @@ def draw_fighter(canvas, animations, fighter, frame_count=0):
     canvas.blit(image, (draw_x, draw_y))
 
 
-def draw_projectile(canvas, fighters, proj):
-    """依技能設定繪製飛行道具（支援 arrow 與 wave）。"""
+_PROJECTILE_CACHE: dict[tuple[str, int, int], list[pygame.Surface]] = {}
+
+
+def _get_projectile_frames(cfg):
+    path = cfg.get("sprite")
+    if not path:
+        return None
+    w, h = cfg["length"], cfg["height"]
+    key = (path, w, h)
+    if key in _PROJECTILE_CACHE:
+        return _PROJECTILE_CACHE[key]
+    try:
+        sheet = pygame.image.load(path).convert_alpha()
+    except (pygame.error, FileNotFoundError):
+        return None
+    fw, fh = cfg.get("frame_size", (sheet.get_height(), sheet.get_height()))
+    count = min(cfg.get("frames", sheet.get_width() // fw), sheet.get_width() // fw)
+    scale = max(w / max(1, fw), h / max(1, fh)) * 2.2
+    dw, dh = max(1, int(fw * scale)), max(1, int(fh * scale))
+    frames = []
+    for i in range(max(1, count)):
+        sub = sheet.subsurface(pygame.Rect(i * fw, 0, fw, fh))
+        frames.append(pygame.transform.scale(sub, (dw, dh)))
+    _PROJECTILE_CACHE[key] = frames
+    return frames
+
+
+def draw_projectile(canvas, fighters, proj, frame_count=0):
+    """依技能設定繪製飛行道具（支援 sprite、arrow 與 wave）。"""
     cfg = step.projectile_config(fighters, proj)
     x, y = proj.x, proj.y
     w, h = cfg["length"], cfg["height"]
     color = cfg.get("color", (235, 225, 190))
     style = cfg.get("style", "arrow")
+
+    frames = _get_projectile_frames(cfg)
+    if frames:
+        img = frames[(frame_count // 4) % len(frames)]
+        if proj.direction == config.FACING_LEFT:
+            img = pygame.transform.flip(img, True, False)
+        canvas.blit(img, img.get_rect(center=(x + w // 2, y)))
+        return
 
     if style == "wave":
         rect = pygame.Rect(x, y - h // 2, w, h)

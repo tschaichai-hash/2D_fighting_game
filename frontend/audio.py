@@ -36,12 +36,14 @@ SKILL_CAST_SFX = {
     ("soldier", "attack2"): "sword_heavy",
     ("boss", "attack1"): "boss_melee",
     ("demon", "attack1"): "boss_melee",
+    ("skeleton", "attack1"): "boss_melee",
 }
 
 PROJECTILE_RELEASE_SFX = {
     ("soldier", "attack3"): "bow_shoot",
     ("boss", "attack2"): "boss_ranged",
     ("demon", "attack2"): "boss_ranged",
+    ("skeleton", "attack2"): "boss_ranged",
 }
 
 
