@@ -11,9 +11,9 @@ KEY_MAP_P1 = {
     config.INPUT_RIGHT:  pygame.K_d,
     config.INPUT_UP:     pygame.K_SPACE,
     config.INPUT_DOWN:   pygame.K_s,          # 還沒有功能，之後做蹲下
-    config.INPUT_SKILL1: pygame.K_1,
-    config.INPUT_SKILL2: pygame.K_2,
-    config.INPUT_SKILL3: pygame.K_3,
+    config.INPUT_ATTACK: pygame.K_1,
+    config.INPUT_SKILL1: pygame.K_2,
+    config.INPUT_SKILL2: pygame.K_3,
 }
 
 # P2：方向鍵左右、上鍵跳躍、, . / 技能（你沒指定 P2 的技能鍵，這是我先選的，可以改）
@@ -22,13 +22,13 @@ KEY_MAP_P2 = {
     config.INPUT_RIGHT:  pygame.K_RIGHT,
     config.INPUT_UP:     pygame.K_UP,
     config.INPUT_DOWN:   pygame.K_DOWN,       # 還沒有功能，之後做蹲下
-    config.INPUT_SKILL1: pygame.K_COMMA,
-    config.INPUT_SKILL2: pygame.K_PERIOD,
-    config.INPUT_SKILL3: pygame.K_SLASH,
+    config.INPUT_ATTACK: pygame.K_COMMA,
+    config.INPUT_SKILL1: pygame.K_PERIOD,
+    config.INPUT_SKILL2: pygame.K_SLASH,
 }
 
 # HUD 技能方塊上顯示的招式名稱（對應按鍵 1、2、3）
-SKILL_LABELS = (("1:cut", "2:slash", "3:arrow"), (",", ".", "/"))
+SKILL_LABELS = (("1:swing", "2:slash", "3:arrow"), (",", ".", "/"))
 
 
 def read_input(key_map=KEY_MAP_P1):

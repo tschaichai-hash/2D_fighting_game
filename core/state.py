@@ -13,7 +13,7 @@ class Fighter:
     max_health: int
     health: int
     facing: int = config.FACING_RIGHT        # 面向：1 右、-1 左（站在地上時會自動面向對手）
-    action: str = "idle"                     # idle / walk / jump / block / attack1~3 / hurt / death
+    action: str = "idle"                     # idle / walk / jump / block / attack1 / skill1 / skill2 / hurt / death
     action_frame: int = 0                    # 這個動作已經進行幾幀
     vy: int = 0                              # 垂直速度（負數 = 往上）
     energy: int = 0
@@ -22,13 +22,17 @@ class Fighter:
     attack_hit: bool = False                 # 這一次攻擊是否已經命中（或被擋）過
     dot_frames_left: int = 0                 # 持續傷害（DoT）剩餘幀數
     dot_per_tick: int = 0                    # DoT 每秒跳多少
-    potion_cooldown: int = 0                 # 吃完藥水後的冷卻剩餘幀數（期間不能再吃藥水）
     damage_pct: int = 100                    # 我方造成傷害的倍率（Boss 難度用）
     speed_pct: int = 100                     # 移動速度倍率
+    jump_pct: int = 100                      # 起跳速度倍率
     cooldown_pct: int = 100                  # 冷卻倍率
+    melee_bonus: int = 0                     # 近戰固定加傷（匕首、戰斧、紅寶石戒指）
+    ranged_bonus: int = 0                    # 遠程直擊固定加傷（十字弩、紅寶石戒指，不含 DoT）
+    dot_bonus: int = 0                       # DoT 每秒固定加傷（紅寶石戒指）
+    cd_buff_frames: int = 0                  # 藍藥水剩餘幀數（技能 CD 減半，不含普攻）
+    energy_buff_frames: int = 0              # 綠藥水剩餘幀數（能量回復速度翻倍）
+    dot_buff_frames: int = 0                 # 紫藥水剩餘幀數（DoT 傷害 *3）
     enraged: bool = False                    # 是否處於狂暴狀態（身形變大 2 倍、傷害 1.5 倍、紅光閃爍）
-    invincible_frames: int = 0               # 玩家無敵狀態剩餘幀數（期間傷害 2 倍、免疫傷害、進入 Boss 判定框扣 5% 最大血量）
-    pass_through_ready: bool = True          # 是否可觸發無敵碰撞扣血（完全進入 Boss 判定框瞬間扣血並設為 False，完全離開後重設為 True）
 
 
 def make_fighter(character, x, y, facing, max_health=None, **overrides):
@@ -49,18 +53,6 @@ class Projectile:
 
 
 @dataclass(frozen=True)
-class Potion:
-    x: int                                   # 判定框左上角 x
-    y: int                                   # 判定框左上角 y
-
-
-@dataclass(frozen=True)
-class Star:
-    x: int                                   # 判定框左上角 x
-    y: int                                   # 判定框左上角 y
-
-
-@dataclass(frozen=True)
 class AIState:
     timer: int = 0                           # 還要幾幀才重新決定
     plan: str = "idle"                       # idle / approach / retreat / 技能名稱
@@ -70,10 +62,6 @@ class AIState:
 class GameState:
     fighters: tuple
     projectiles: tuple = ()
-    potions: tuple = ()                      # 場上的恢復藥水
-    potion_timer: int = 0                    # 距離下一瓶藥水掉落還剩幾幀
-    stars: tuple = ()                        # 場上的無敵星星
-    star_timer: int = 0                      # 距離下一顆無敵星星掉落還剩幾幀
     frame: int = 0
     ground_y: int = config.GROUND_Y          # 地板高度放在狀態裡，邏輯層才不用去查「現在是哪一關」
     difficulty: str = config.DEFAULT_DIFFICULTY

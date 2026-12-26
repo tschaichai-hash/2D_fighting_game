@@ -101,8 +101,6 @@ def load_all_animations(char_key="soldier", tint=None):
         animations[name] = {
             "right": right,
             "left": left,
-            "inv_flash_right": _tint_frames(right, config.INVINCIBLE_TINT_COLOR),
-            "inv_flash_left": _tint_frames(left, config.INVINCIBLE_TINT_COLOR),
             "enrage_right": enrage_right,
             "enrage_left": enrage_left,
             "enrage_flash_right": _tint_frames(enrage_right, config.ENRAGE_TINT_COLOR),
@@ -213,3 +211,38 @@ def load_shop_sign():
     target_w = 304
     target_h = round(target_w * cropped.get_height() / cropped.get_width())
     return pygame.transform.smoothscale(cropped, (target_w, target_h))
+
+
+def load_shop_panel():
+    """載入商店右側 UI 面板圖並等比縮放至適合畫面右側的大小，失敗回傳 None。"""
+    path = os.path.join(BASE_DIR, config.SHOP_PANEL_FILE)
+    try:
+        raw = pygame.image.load(path).convert_alpha()
+    except (pygame.error, FileNotFoundError):
+        print(f"[素材] 找不到或讀不到商店面板：{path}")
+        return None
+
+    bbox = raw.get_bounding_rect(min_alpha=128)
+    if bbox.w <= 0 or bbox.h <= 0:
+        return None
+    cropped = raw.subsurface(bbox)
+    target_h = 382
+    target_w = round(target_h * cropped.get_width() / cropped.get_height())
+    return pygame.transform.smoothscale(cropped, (target_w, target_h))
+
+
+def load_shop_item_icons():
+    """載入所有商店商品圖示（以最近鄰縮放保持像素銳利），回傳 {item_id: Surface}。"""
+    icons = {}
+    for item in config.SHOP_ITEMS:
+        icon_path = item.get("icon")
+        if not icon_path:
+            continue
+        path = os.path.join(BASE_DIR, icon_path)
+        try:
+            raw = pygame.image.load(path).convert_alpha()
+        except (pygame.error, FileNotFoundError):
+            print(f"[素材] 找不到或讀不到商品圖示：{path}")
+            continue
+        icons[item["id"]] = raw
+    return icons

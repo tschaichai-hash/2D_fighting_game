@@ -39,6 +39,8 @@ def main():
     shop_background = assets.load_background(config.SHOP_BACKGROUND_FILE)
     shop_merchant = assets.load_shop_merchant()
     shop_sign = assets.load_shop_sign()
+    shop_panel = assets.load_shop_panel()
+    shop_icons = assets.load_shop_item_icons()
     sfx = audio.AudioManager()
     sfx.play_bgm("menu")
     font = pygame.font.Font(None, 22)
@@ -75,11 +77,17 @@ def main():
     wins = losses = None
     coins = 0
     owned_items: list[str] = []
+    inventory: dict[str, int] = {}
     best_times: dict[tuple[str, str], float] = {}
     player_input_text = ""
     player_error = ""
     shop_quote = config.SHOP_MERCHANT_QUOTES[0] if config.SHOP_MERCHANT_QUOTES else ""
     shop_quote_changed_at = -9999
+    shop_selected_index = None
+    shop_scroll_y = 0
+    shop_feedback = ""
+    shop_feedback_ok = True
+    shop_feedback_until = 0
     screen = SCREEN_STAGE if current_player else SCREEN_PLAYER
     if screen == SCREEN_PLAYER:
         pygame.key.start_text_input()
@@ -97,10 +105,11 @@ def main():
 
     # ------------------------------------------------------------ 存檔 / 進度
     def refresh_player():
-        nonlocal wins, losses, coins, owned_items, best_times
+        nonlocal wins, losses, coins, owned_items, inventory, best_times
         wins = losses = None
         coins = 0
         owned_items = []
+        inventory = {}
         best_times = {}
         if current_player is None:
             return
@@ -109,16 +118,69 @@ def main():
             wins, losses = stats["wins"], stats["losses"]
             coins = stats["coins"]
             owned_items = stats["owned_items"]
+            inventory = stats["inventory"]
             best_times = save_data.get_best_times(current_player)
         except save_data.SaveError:
             pass
 
     def open_shop():
-        nonlocal screen, shop_quote, shop_quote_changed_at
+        nonlocal screen, shop_quote, shop_quote_changed_at, shop_selected_index, shop_scroll_y
+        nonlocal shop_feedback, shop_feedback_until
         screen = SCREEN_SHOP
         shop_quote = config.SHOP_MERCHANT_QUOTES[0] if config.SHOP_MERCHANT_QUOTES else ""
         shop_quote_changed_at = pygame.time.get_ticks()
+        shop_selected_index = None
+        shop_scroll_y = 0
+        shop_feedback = ""
+        shop_feedback_until = 0
         sfx.play_sfx("menu_confirm")
+
+    def set_shop_feedback(msg, ok=True):
+        nonlocal shop_feedback, shop_feedback_ok, shop_feedback_until
+        shop_feedback = msg
+        shop_feedback_ok = ok
+        shop_feedback_until = pygame.time.get_ticks() + 2000
+
+    def buy_selected_item():
+        if current_player is None or shop_selected_index is None:
+            return
+        if not (0 <= shop_selected_index < len(config.SHOP_ITEMS)):
+            return
+        item = config.SHOP_ITEMS[shop_selected_index]
+        try:
+            save_data.buy_item(
+                current_player,
+                item["id"],
+                item["price"],
+                consumable=bool(item.get("consumable", False)),
+            )
+            refresh_player()
+            set_shop_feedback(f"Purchased {item['name']}!", True)
+            sfx.play_sfx("potion")
+        except save_data.SaveError as e:
+            set_shop_feedback(str(e), False)
+            sfx.play_sfx("menu_move")
+
+    def try_use_potion(potion_id):
+        nonlocal state, inventory
+        if in_tutorial or countdown_frames > 0:
+            return
+        if any(f.action == "death" for f in state.fighters):
+            return
+        if inventory.get(potion_id, 0) <= 0:
+            sfx.play_sfx("menu_move")
+            return
+        new_state, used = step.use_potion(state, 1 - state.ai_index, potion_id)
+        if not used:
+            sfx.play_sfx("menu_move")
+            return
+        state = new_state
+        if current_player is not None:
+            try:
+                inventory = save_data.consume_item(current_player, potion_id)
+            except save_data.SaveError:
+                pass
+        sfx.play_sfx("potion")
 
     def next_merchant_quote():
         nonlocal shop_quote, shop_quote_changed_at
@@ -172,7 +234,7 @@ def main():
     def state_preview_reset():
         """選單背景顯示這一關的 Boss。"""
         nonlocal state
-        state = step.new_game(difficulty=ORDER[menu_index], boss=boss_name)
+        state = step.new_game(difficulty=ORDER[menu_index], boss=boss_name, owned_items=owned_items)
 
     def back_to_difficulty_menu():
         nonlocal screen, in_tutorial, menu_index
@@ -189,7 +251,7 @@ def main():
         if ORDER.index(diff_key) >= unlocked_count(boss_name):   # 還沒解鎖
             return
         difficulty = diff_key
-        state = step.new_game(difficulty=difficulty, boss=boss_name)
+        state = step.new_game(difficulty=difficulty, boss=boss_name, owned_items=owned_items)
         screen = SCREEN_BATTLE
         battle_frames = 0
         match_saved = False
@@ -208,7 +270,7 @@ def main():
     def finish_tutorial():
         nonlocal state, in_tutorial, countdown_frames, battle_frames, match_saved, match_summary
         in_tutorial = False
-        state = step.new_game(difficulty=difficulty, boss=boss_name)
+        state = step.new_game(difficulty=difficulty, boss=boss_name, owned_items=owned_items)
         battle_frames = 0
         match_saved = False
         match_summary = None
@@ -351,12 +413,25 @@ def main():
                         sfx.play_sfx("menu_move")
                     elif event.key == pygame.K_p:
                         open_player_menu()
+                    elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                        buy_selected_item()
+                elif event.type == pygame.MOUSEWHEEL:
+                    max_scroll = render.get_shop_max_scroll()
+                    shop_scroll_y = max(0, min(max_scroll, shop_scroll_y - event.y * 32))
                 elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                     if render.get_player_bar_rect().collidepoint(event.pos):
                         open_player_menu()
                     elif (render.get_shop_merchant_rect().collidepoint(event.pos)
                           or (shop_quote and render.get_shop_bubble_rect(font, shop_quote).collidepoint(event.pos))):
                         next_merchant_quote()
+                    elif shop_selected_index is not None and render.get_shop_buy_button_rect().collidepoint(event.pos):
+                        buy_selected_item()
+                    elif render.get_shop_viewport_rect().collidepoint(event.pos):
+                        for i, rect in render.get_shop_item_rects(shop_scroll_y):
+                            if rect.collidepoint(event.pos):
+                                shop_selected_index = i
+                                sfx.play_sfx("menu_move")
+                                break
 
             # ---- 難度選擇畫面（某一關內）
             elif screen == SCREEN_DIFFICULTY:
@@ -407,6 +482,10 @@ def main():
                         finish_tutorial()
                     elif not in_tutorial and event.key == pygame.K_r:
                         start_match(difficulty)
+                    elif event.key in (pygame.K_4, pygame.K_5, pygame.K_6, pygame.K_7):
+                        potion_idx = event.key - pygame.K_4
+                        if potion_idx < len(config.SHOP_POTION_ORDER):
+                            try_use_potion(config.SHOP_POTION_ORDER[potion_idx])
                 elif in_tutorial and event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                     if render.get_tutorial_next_rect().collidepoint(event.pos):
                         advance_tutorial()
@@ -415,20 +494,13 @@ def main():
         if screen == SCREEN_BATTLE:
             if in_tutorial:
                 player_input = keyboard.read_input(keyboard.KEY_MAP_P1)
-                saved_timer = state.potion_timer
-                saved_star_timer = state.star_timer
                 # 教學期間 Boss 站在原地待機、不扣血，玩家衝能保持滿格方便自由練習招式
                 prev_state = state
                 state = step.step_game(state, (player_input, 0))
                 p1, boss = state.fighters
                 p1 = step.replace(p1, energy=config.CHARACTERS[p1.character]["max_energy"])
                 boss = step.replace(boss, health=boss.max_health, dot_frames_left=0)
-                state = step.replace(
-                    state,
-                    fighters=(p1, boss),
-                    potion_timer=saved_timer,
-                    star_timer=saved_star_timer,
-                )
+                state = step.replace(state, fighters=(p1, boss))
                 sfx.emit_frame_events(prev_state, state)
 
                 # 標記玩家是否已嘗試過該步驟的動作（不自動跳步，由玩家按 N 決定何時進入下一步／開始）
@@ -436,9 +508,9 @@ def main():
                     tutorial_action_done = True
                 elif tutorial_step == 1 and (p1.action == "jump" or (player_input & config.INPUT_UP)):
                     tutorial_action_done = True
-                elif tutorial_step == 2 and p1.action in ("attack1", "attack2"):
+                elif tutorial_step == 2 and p1.action in ("attack1", "skill1"):
                     tutorial_action_done = True
-                elif tutorial_step == 3 and p1.action == "attack3":
+                elif tutorial_step == 3 and p1.action == "skill2":
                     tutorial_action_done = True
             elif countdown_frames > 0:
                 if countdown_frames % config.FPS == 0:
@@ -446,10 +518,7 @@ def main():
                 countdown_frames -= 1
                 if countdown_frames == 0:
                     sfx.play_sfx("fight")
-                saved_timer = state.potion_timer
-                saved_star_timer = state.star_timer
                 state = step.step_game(state, (0,) * len(state.fighters))
-                state = step.replace(state, potion_timer=saved_timer, star_timer=saved_star_timer)
             else:
                 player_input = keyboard.read_input(keyboard.KEY_MAP_P1)
                 prev_state = state
@@ -478,10 +547,6 @@ def main():
                     (config.INTERNAL_WIDTH, config.GROUND_Y),
                     2,
                 )
-            for potion in state.potions:
-                render.draw_potion(canvas, potion)
-            for star in state.stars:
-                render.draw_star(canvas, star, state.frame)
             for fighter in state.fighters:
                 render.draw_fighter(canvas, get_sprites(fighter.character), fighter, state.frame)
                 render.draw_shield(canvas, shield_frames, fighter)
@@ -494,11 +559,8 @@ def main():
                     render.draw_attack_hitbox(canvas, fighter)
                 for proj in state.projectiles:
                     render.draw_projectile_hitbox(canvas, state.fighters, proj)
-                for potion in state.potions:
-                    render.draw_potion_hitbox(canvas, potion)
-                for star in state.stars:
-                    render.draw_star_hitbox(canvas, star)
-            render.draw_hud(canvas, font, state, keyboard.SKILL_LABELS)
+            render.draw_hud(canvas, font, state, keyboard.SKILL_LABELS,
+                            shop_icons=shop_icons, inventory=inventory)
             render.draw_ko(canvas, font_big, font, state, match_summary)
             if in_tutorial:
                 render.draw_tutorial(canvas, font_menu_option, font, tutorial_step, tutorial_action_done)
@@ -533,6 +595,7 @@ def main():
                     coins=coins,
                 )
             elif screen == SCREEN_SHOP:
+                active_fb = shop_feedback if pygame.time.get_ticks() < shop_feedback_until else ""
                 render.draw_shop_menu(
                     canvas,
                     font,
@@ -540,8 +603,16 @@ def main():
                     coins,
                     shop_merchant,
                     shop_sign,
+                    shop_panel=shop_panel,
+                    shop_icons=shop_icons,
+                    selected_index=shop_selected_index,
+                    scroll_y=shop_scroll_y,
                     merchant_quote=shop_quote,
                     quote_pop_age_ms=pygame.time.get_ticks() - shop_quote_changed_at,
+                    owned_items=owned_items,
+                    inventory=inventory,
+                    feedback=active_fb,
+                    feedback_ok=shop_feedback_ok,
                 )
             elif screen == SCREEN_DIFFICULTY:
                 render.draw_difficulty_menu(

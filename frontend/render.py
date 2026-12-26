@@ -30,13 +30,6 @@ def draw_fighter(canvas, animations, fighter, frame_count=0):
         else:
             key = "enrage_left" if facing_left else "enrage_right"
         frames = anim.get(key) or (anim["left"] if facing_left else anim["right"])
-    elif fighter.invincible_frames > 0:
-        flash_on = (frame_count // config.INVINCIBLE_FLASH_INTERVAL) % 2 == 0 and fighter.action != "death"
-        if flash_on:
-            key = "inv_flash_left" if facing_left else "inv_flash_right"
-            frames = anim.get(key) or (anim["left"] if facing_left else anim["right"])
-        else:
-            frames = anim["left"] if facing_left else anim["right"]
     else:
         frames = anim["left"] if facing_left else anim["right"]
 
@@ -120,63 +113,6 @@ def draw_projectile(canvas, fighters, proj, frame_count=0):
     pygame.draw.polygon(canvas, color, head)
 
 
-def draw_potion(canvas, potion):
-    """繪製恢復藥水瓶（瓶身、藥水液體、瓶塞與十字標誌）。"""
-    x, y = potion.x, potion.y
-    w, h = config.POTION_SIZE
-
-    # 瓶塞與瓶頸
-    neck_w = max(8, w // 2)
-    neck_x = x + (w - neck_w) // 2
-    pygame.draw.rect(canvas, (180, 130, 80), (neck_x + 2, y, neck_w - 4, 4))
-    pygame.draw.rect(canvas, (210, 235, 245), (neck_x, y + 4, neck_w, 5))
-
-    # 瓶身底色與綠色恢復藥水
-    body_rect = pygame.Rect(x, y + 8, w, h - 8)
-    pygame.draw.rect(canvas, (30, 65, 45), body_rect, border_radius=6)
-    liquid_rect = pygame.Rect(x + 2, y + 12, w - 4, h - 14)
-    pygame.draw.rect(canvas, config.POTION_COLOR, liquid_rect, border_radius=5)
-    pygame.draw.rect(canvas, (220, 250, 230), body_rect, 2, border_radius=6)
-
-    # 白色醫療十字
-    cx = x + w // 2
-    cy = y + 8 + (h - 8) // 2
-    pygame.draw.rect(canvas, (255, 255, 255), (cx - 5, cy - 2, 10, 4))
-    pygame.draw.rect(canvas, (255, 255, 255), (cx - 2, cy - 5, 4, 10))
-
-
-def _star_polygon_points(cx, cy, outer_r, inner_r):
-    """回傳五角星的 10 個頂點座標。"""
-    pts = []
-    for i in range(10):
-        angle = -math.pi / 2 + i * (math.pi / 5)
-        r = outer_r if i % 2 == 0 else inner_r
-        pts.append((round(cx + math.cos(angle) * r), round(cy + math.sin(angle) * r)))
-    return pts
-
-
-def draw_star(canvas, star, frame_count=0):
-    """繪製無敵星星道具（大小與藥水相同 26x32，含金色五角星、外框與閃爍高光）。"""
-    x, y = star.x, star.y
-    w, h = config.STAR_SIZE
-    cx = x + w // 2
-    cy = y + h // 2
-
-    pulse = (frame_count // config.INVINCIBLE_FLASH_INTERVAL) % 2 == 0
-    outer_r = min(w, h) // 2
-    inner_r = max(4, outer_r * 45 // 100)
-
-    pts = _star_polygon_points(cx, cy, outer_r, inner_r)
-    fill_color = (255, 245, 130) if pulse else config.STAR_COLOR
-    border_color = (255, 255, 255) if pulse else (210, 145, 20)
-    pygame.draw.polygon(canvas, fill_color, pts)
-    pygame.draw.polygon(canvas, border_color, pts, 2)
-
-    # 星星雙眼小點綴（經典無敵星星風格）
-    pygame.draw.rect(canvas, (40, 30, 10), (cx - 4, cy - 3, 2, 5))
-    pygame.draw.rect(canvas, (40, 30, 10), (cx + 2, cy - 3, 2, 5))
-
-
 # ---------------------------------------------------------------- 除錯框（F1）
 def draw_hitbox(canvas, fighter):
     if fighter.action == "death":  # 倒地後不會再被打到，不畫框
@@ -193,14 +129,6 @@ def draw_attack_hitbox(canvas, fighter):
 def draw_projectile_hitbox(canvas, fighters, proj):
     cfg = step.projectile_config(fighters, proj)
     pygame.draw.rect(canvas, config.ATTACK_BOX_COLOR, step.projectile_rect(proj, cfg), 1)
-
-
-def draw_potion_hitbox(canvas, potion):
-    pygame.draw.rect(canvas, config.POTION_COLOR, step.potion_rect(potion), 1)
-
-
-def draw_star_hitbox(canvas, star):
-    pygame.draw.rect(canvas, config.STAR_COLOR, step.star_rect(star), 1)
 
 
 # ---------------------------------------------------------------- HUD
@@ -289,7 +217,44 @@ def _draw_enrage_badge(canvas, font, x, y, frame_count):
     canvas.blit(surf, (badge_rect.x + 20, badge_rect.y + pad_y))
 
 
-def draw_hud(canvas, font, state, skill_labels):
+def _draw_potion_slots(canvas, font, fighter, x, y, shop_icons, inventory):
+    """在技能欄右側繪製 4 個商店藥水快捷格（4:紅 5:藍 6:綠 7:紫），顯示數量與增益剩餘秒數。"""
+    inv = inventory or {}
+    buff_map = {
+        "potion_blue": (fighter.cd_buff_frames, (100, 185, 255)),
+        "potion_green": (fighter.energy_buff_frames, (110, 235, 130)),
+        "potion_purple": (fighter.dot_buff_frames, (205, 130, 255)),
+    }
+    box_w, box_h, gap = 46, 52, 6
+    for k, pid in enumerate(config.SHOP_POTION_ORDER):
+        bx = x + k * (box_w + gap)
+        count = inv.get(pid, 0)
+        buff_frames, buff_col = buff_map.get(pid, (0, (255, 110, 110)))
+        active = buff_frames > 0
+
+        bg = (48, 56, 72) if count > 0 else (34, 36, 44)
+        border = buff_col if active else ((195, 200, 215) if count > 0 else (85, 88, 100))
+        pygame.draw.rect(canvas, bg, (bx, y, box_w, box_h), border_radius=4)
+        pygame.draw.rect(canvas, border, (bx, y, box_w, box_h), 2, border_radius=4)
+
+        icon = _get_shop_icon_scaled(shop_icons, pid, 26)
+        if icon is not None:
+            canvas.blit(icon, icon.get_rect(center=(bx + box_w // 2, y + 23)))
+
+        key_surf = font.render(str(4 + k), True, (220, 225, 235))
+        canvas.blit(key_surf, (bx + 4, y + 2))
+
+        cnt_col = (255, 230, 120) if count > 0 else (120, 125, 135)
+        cnt_surf = font.render(f"x{count}", True, cnt_col)
+        canvas.blit(cnt_surf, (bx + box_w - cnt_surf.get_width() - 3, y + box_h - 15))
+
+        if active:
+            sec = (buff_frames + config.FPS - 1) // config.FPS
+            sec_surf = font.render(f"{sec}s", True, buff_col)
+            canvas.blit(sec_surf, (bx + box_w - sec_surf.get_width() - 3, y + 2))
+
+
+def draw_hud(canvas, font, state, skill_labels, shop_icons=None, inventory=None):
     diff_info = config.DIFFICULTIES.get(state.difficulty, {})
     diff_name = diff_info.get("name", str(state.difficulty).upper())
 
@@ -300,8 +265,6 @@ def draw_hud(canvas, font, state, skill_labels):
         hp_ratio = f.health / max(1, f.max_health)
         if f.enraged:
             bar_color = (255, 85, 85) if (state.frame // config.ENRAGE_FLASH_INTERVAL) % 2 == 0 else HP_ENRAGE_COLOR
-        elif f.invincible_frames > 0:
-            bar_color = (255, 235, 95) if (state.frame // config.INVINCIBLE_FLASH_INTERVAL) % 2 == 0 else (235, 185, 40)
         else:
             bar_color = HP_LOW_COLOR if hp_ratio < 0.3 else HP_COLOR
         _bar(canvas, x, 20, BAR_W, 22, hp_ratio, bar_color, right)
@@ -326,9 +289,6 @@ def draw_hud(canvas, font, state, skill_labels):
         _text(canvas, font, status_text, (x, 64))
         if f.dot_frames_left > 0:
             _text(canvas, font, "DOT", (x + BAR_W - 34 if right else x + 260, 64), DOT_COLOR)
-        if f.potion_cooldown > 0:
-            cd_sec = (f.potion_cooldown + config.FPS - 1) // config.FPS
-            _text(canvas, font, f"POTION CD: {cd_sec}s", (x + 250, 64), (130, 225, 160))
         if f.enraged:
             _draw_enrage_badge(canvas, font, x, 86, state.frame)
 
@@ -336,12 +296,14 @@ def draw_hud(canvas, font, state, skill_labels):
             count = len(cfg["skill_order"])
             boxes_w = count * 52 + max(0, count - 1) * 8
             row_labels = skill_labels[i] if i < len(skill_labels) else tuple(str(n + 1) for n in range(count))
-            _draw_skill_boxes(canvas, font, f, x + BAR_W - boxes_w if right else x, 88, row_labels)
+            skill_x = x + BAR_W - boxes_w if right else x
+            _draw_skill_boxes(canvas, font, f, skill_x, 88, row_labels)
+            _draw_potion_slots(canvas, font, f, skill_x + count * (68 + 8) + 8, 88, shop_icons, inventory)
 
     _text(
         canvas,
         font,
-        "Move: A/D | Jump: Space | Skills: 1/2/3 | Block: Hold away while hit",
+        "Move: A/D | Jump: Space | Skills: 1/2/3 | Potions: 4/5/6/7 | Block: Hold away",
         (20, 498),
         (200, 200, 210),
     )
@@ -693,11 +655,71 @@ def draw_difficulty_menu(canvas, font_title, font_option, font_small, selected_i
 
 
 # ---------------------------------------------------------------- 商店場景
-_SHOP_BUBBLE_TAIL_TIP = (348, 212)
-_SHOP_BUBBLE_LEFT = 366
-_SHOP_BUBBLE_CENTER_Y = 186
-_SHOP_BUBBLE_MAX_W = 240
+_SHOP_PANEL_BOTTOM_RIGHT = (948, 496)
+_SHOP_VIEWPORT_RECT = pygame.Rect(455, 170, 471, 198)
+_SHOP_DETAIL_RECT = pygame.Rect(458, 394, 468, 78)
+_SHOP_GRID_COLS = 3
+_SHOP_CARD_W = 140
+_SHOP_CARD_H = 84
+_SHOP_CARD_GAP_X = 10
+_SHOP_CARD_GAP_Y = 8
+_SHOP_GRID_PAD_Y = 6
+_SHOP_GRID_X0 = 463
+
+_SHOP_BUBBLE_TAIL_TIP = (224, 198)
+_SHOP_BUBBLE_RIGHT = 212
+_SHOP_BUBBLE_CENTER_Y = 148
+_SHOP_BUBBLE_MAX_W = 164
 _SHOP_CJK_FONT_CACHE: dict[int, pygame.font.Font] = {}
+_SHOP_UI_FONT_CACHE: dict[int, pygame.font.Font] = {}
+_SHOP_ICON_CACHE: dict[tuple[str, int], pygame.Surface] = {}
+
+
+def _get_shop_ui_font(size):
+    """取得商店商品格與敘述區用的 ASCII 字型並快取。"""
+    if size not in _SHOP_UI_FONT_CACHE:
+        _SHOP_UI_FONT_CACHE[size] = pygame.font.Font(None, size)
+    return _SHOP_UI_FONT_CACHE[size]
+
+
+def _get_shop_icon_scaled(shop_icons, item_id, size):
+    """將像素商品圖示以最近鄰縮放至指定尺寸並快取。"""
+    key = (item_id, size)
+    if key in _SHOP_ICON_CACHE:
+        return _SHOP_ICON_CACHE[key]
+    raw = shop_icons.get(item_id) if shop_icons else None
+    if raw is None:
+        return None
+    scaled = pygame.transform.scale(raw, (size, size))
+    _SHOP_ICON_CACHE[key] = scaled
+    return scaled
+
+
+def get_shop_viewport_rect():
+    """商店商品清單的可捲動視窗範圍（供滑鼠滾輪與點擊裁剪共用）。"""
+    return _SHOP_VIEWPORT_RECT.copy()
+
+
+def get_shop_max_scroll():
+    """計算商品格清單的最大捲動距離（像素）。"""
+    count = len(config.SHOP_ITEMS)
+    rows = (count + _SHOP_GRID_COLS - 1) // _SHOP_GRID_COLS
+    if rows <= 0:
+        return 0
+    total_h = _SHOP_GRID_PAD_Y * 2 + rows * _SHOP_CARD_H + max(0, rows - 1) * _SHOP_CARD_GAP_Y
+    return max(0, total_h - _SHOP_VIEWPORT_RECT.height)
+
+
+def get_shop_item_rects(scroll_y=0):
+    """回傳每個商品卡片在螢幕上的 (index, pygame.Rect)，供繪圖與點擊共用。"""
+    rects = []
+    for i in range(len(config.SHOP_ITEMS)):
+        col = i % _SHOP_GRID_COLS
+        row = i // _SHOP_GRID_COLS
+        x = _SHOP_GRID_X0 + col * (_SHOP_CARD_W + _SHOP_CARD_GAP_X)
+        y = _SHOP_VIEWPORT_RECT.y + _SHOP_GRID_PAD_Y + row * (_SHOP_CARD_H + _SHOP_CARD_GAP_Y) - scroll_y
+        rects.append((i, pygame.Rect(x, y, _SHOP_CARD_W, _SHOP_CARD_H)))
+    return rects
 
 
 def _get_shop_bubble_font(text, fallback_font):
@@ -745,30 +767,32 @@ def get_shop_merchant_rect():
 
 
 def get_shop_bubble_rect(font, text, dy=0):
-    """計算商人對話框的外框 Rect，供繪圖與滑鼠點擊共用。"""
+    """計算商人對話框的外框 Rect（位於商人左側），供繪圖與滑鼠點擊共用。"""
     bubble_font = _get_shop_bubble_font(text, font)
     lines = _wrap_bubble_text(bubble_font, text, _SHOP_BUBBLE_MAX_W)
-    pad_x, pad_y, line_gap = 14, 9, 4
+    pad_x, pad_y, line_gap = 12, 9, 4
     text_w = max((bubble_font.size(line)[0] for line in lines), default=40)
     text_h = len(lines) * bubble_font.get_linesize() + max(0, len(lines) - 1) * line_gap
-    rect = pygame.Rect(0, 0, max(92, text_w + pad_x * 2), max(36, text_h + pad_y * 2))
-    rect.midleft = (_SHOP_BUBBLE_LEFT, _SHOP_BUBBLE_CENTER_Y + dy)
-    # 避免過長的自訂台詞超出右邊螢幕
-    if rect.right > config.INTERNAL_WIDTH - 16:
-        rect.right = config.INTERNAL_WIDTH - 16
+    rect = pygame.Rect(0, 0, max(88, text_w + pad_x * 2), max(36, text_h + pad_y * 2))
+    rect.midright = (_SHOP_BUBBLE_RIGHT, _SHOP_BUBBLE_CENTER_Y + dy)
+    # 避免過長或過多行時超出左邊螢幕或蓋到左上角玩家資訊卡
+    if rect.left < 12:
+        rect.left = 12
+    if rect.top < 66:
+        rect.top = 66
     return rect
 
 
 def _draw_merchant_bubble(canvas, font, text, dy=0, pop_offset=0):
-    """繪製參考圖風格的奶油白黑邊像素對話框與指向商人的小尾巴。"""
+    """繪製位於商人左側的奶油白黑邊像素對話框與指向商人兜帽的小尾巴。"""
     bubble_font = _get_shop_bubble_font(text, font)
     lines = _wrap_bubble_text(bubble_font, text, _SHOP_BUBBLE_MAX_W)
     rect = get_shop_bubble_rect(font, text, dy=dy + pop_offset)
 
-    # 尾巴三角（指向商人兜帽右側）
+    # 尾巴三角（從對話框右側指向商人兜帽左側）
     tail_tip = (_SHOP_BUBBLE_TAIL_TIP[0], _SHOP_BUBBLE_TAIL_TIP[1] + dy + pop_offset)
-    tail_top = (rect.x + 2, min(rect.bottom - 14, max(rect.top + 10, rect.centery - 4)))
-    tail_bot = (rect.x + 2, min(rect.bottom - 7, tail_top[1] + 13))
+    tail_top = (rect.right - 2, min(rect.bottom - 14, max(rect.top + 10, rect.centery + 2)))
+    tail_bot = (rect.right - 2, min(rect.bottom - 6, tail_top[1] + 12))
     tail_pts = [tail_tip, tail_top, tail_bot]
 
     fill_color = (246, 240, 224)
@@ -801,9 +825,137 @@ def _draw_merchant_bubble(canvas, font, text, dy=0, pop_offset=0):
         y += line_h + line_gap
 
 
+def _draw_shop_items(canvas, shop_icons, selected_index, scroll_y):
+    """在商店面板中間的可捲動區域繪製 3 欄商品卡片與右側捲動條。"""
+    viewport = _SHOP_VIEWPORT_RECT
+    font_name = _get_shop_ui_font(19)
+    font_price = _get_shop_ui_font(18)
+    mouse_pos = pygame.mouse.get_pos()
+
+    prev_clip = canvas.get_clip()
+    canvas.set_clip(viewport)
+    for i, rect in get_shop_item_rects(scroll_y):
+        if rect.bottom < viewport.top or rect.top > viewport.bottom:
+            continue
+        item = config.SHOP_ITEMS[i]
+        is_selected = (i == selected_index)
+        is_hovered = viewport.collidepoint(mouse_pos) and rect.collidepoint(mouse_pos)
+
+        bg = (74, 90, 110) if is_selected else ((68, 84, 102) if is_hovered else (56, 70, 86))
+        border = (255, 222, 110) if is_selected else ((208, 190, 132) if is_hovered else (36, 45, 56))
+        pygame.draw.rect(canvas, bg, rect, border_radius=6)
+        pygame.draw.rect(canvas, border, rect, 2 if is_selected else 1, border_radius=6)
+
+        icon = _get_shop_icon_scaled(shop_icons, item["id"], 38)
+        if icon is not None:
+            canvas.blit(icon, icon.get_rect(midtop=(rect.centerx, rect.top + 6)))
+
+        name_text = item["name"]
+        name_font = _get_shop_bubble_font(name_text, font_name)
+        name_col = (255, 244, 196) if is_selected else (240, 244, 250)
+        name_surf = name_font.render(name_text, True, name_col)
+        canvas.blit(name_surf, name_surf.get_rect(center=(rect.centerx, rect.top + 56)))
+
+        price_surf = font_price.render(f"{item['price']} G", True, (255, 224, 108))
+        canvas.blit(price_surf, price_surf.get_rect(center=(rect.centerx, rect.top + 73)))
+    canvas.set_clip(prev_clip)
+
+    # 右側細長捲動條（有超過一頁時才顯示）
+    max_scroll = get_shop_max_scroll()
+    if max_scroll > 0:
+        track = pygame.Rect(viewport.right - 9, viewport.top + 6, 5, viewport.height - 12)
+        pygame.draw.rect(canvas, (36, 44, 56), track, border_radius=3)
+        total_h = viewport.height + max_scroll
+        thumb_h = max(24, round(track.height * viewport.height / total_h))
+        ratio = max(0.0, min(1.0, scroll_y / max_scroll))
+        thumb_y = track.top + round((track.height - thumb_h) * ratio)
+        pygame.draw.rect(canvas, (226, 192, 108), (track.x, thumb_y, track.w, thumb_h), border_radius=3)
+
+
+def get_shop_buy_button_rect():
+    """商店底部敘述框右側 BUY 按鈕的點擊範圍。"""
+    return pygame.Rect(834, 406, 82, 54)
+
+
+def _draw_shop_detail(canvas, shop_icons, selected_index, coins=0, owned_items=(), inventory=None):
+    """在商店面板底部的深色區域顯示目前選中商品的圖示、名稱、敘述與 BUY 按鈕。"""
+    box = _SHOP_DETAIL_RECT
+    font_title = _get_shop_ui_font(23)
+    font_desc = _get_shop_ui_font(18)
+    font_btn = _get_shop_ui_font(21)
+
+    if selected_index is None or not (0 <= selected_index < len(config.SHOP_ITEMS)):
+        hint = font_desc.render("Click an item to view its description & buy", True, (165, 178, 195))
+        canvas.blit(hint, hint.get_rect(center=box.center))
+        return
+
+    item = config.SHOP_ITEMS[selected_index]
+    is_consumable = bool(item.get("consumable", False))
+    owned_set = set(owned_items or ())
+    inv = inventory or {}
+    is_owned = (not is_consumable) and (item["id"] in owned_set)
+    own_count = inv.get(item["id"], 0)
+    affordable = coins >= item["price"]
+
+    # 左側商品大圖示框
+    icon_frame = pygame.Rect(box.left + 12, box.centery - 28, 56, 56)
+    pygame.draw.rect(canvas, (24, 31, 41), icon_frame, border_radius=7)
+    pygame.draw.rect(canvas, (118, 134, 152), icon_frame, 2, border_radius=7)
+    icon = _get_shop_icon_scaled(shop_icons, item["id"], 44)
+    if icon is not None:
+        canvas.blit(icon, icon.get_rect(center=icon_frame.center))
+
+    buy_rect = get_shop_buy_button_rect()
+    text_x = icon_frame.right + 12
+    max_desc_w = buy_rect.left - text_x - 10
+
+    name_text = item["name"]
+    name_font = _get_shop_bubble_font(name_text, font_title)
+    name_surf = name_font.render(name_text, True, (255, 226, 128))
+    canvas.blit(name_surf, (text_x, box.top + 8))
+
+    if is_consumable:
+        cnt_surf = font_desc.render(f"Owned: {own_count}", True, (155, 225, 175))
+        canvas.blit(cnt_surf, (buy_rect.left - cnt_surf.get_width() - 10, box.top + 11))
+
+    desc_text = item.get("desc", "")
+    desc_font = _get_shop_bubble_font(desc_text, font_desc)
+    lines = _wrap_bubble_text(desc_font, desc_text, max_desc_w)
+    y = box.top + 33
+    line_h = desc_font.get_linesize()
+    for line in lines[:2]:
+        surf = desc_font.render(line, True, (224, 230, 238))
+        canvas.blit(surf, (text_x, y))
+        y += line_h + 1
+
+    # 右側 BUY / OWNED 按鈕
+    hovered = buy_rect.collidepoint(pygame.mouse.get_pos())
+    if is_owned:
+        btn_bg, btn_border, label1, col1, label2, col2 = (
+            (38, 66, 48), (110, 210, 140), "OWNED", (140, 240, 165), "1x", (150, 200, 165)
+        )
+    elif affordable:
+        btn_bg = (118, 92, 34) if hovered else (88, 68, 26)
+        btn_border = (255, 238, 150) if hovered else (245, 204, 96)
+        label1, col1 = "BUY", (255, 245, 195)
+        label2, col2 = f"{item['price']} G", (255, 222, 108)
+    else:
+        btn_bg, btn_border, label1, col1, label2, col2 = (
+            (62, 38, 42), (185, 86, 86), "BUY", (220, 160, 160), f"{item['price']} G", (240, 120, 120)
+        )
+    pygame.draw.rect(canvas, btn_bg, buy_rect, border_radius=7)
+    pygame.draw.rect(canvas, btn_border, buy_rect, 2, border_radius=7)
+    s1 = font_btn.render(label1, True, col1)
+    s2 = font_desc.render(label2, True, col2)
+    canvas.blit(s1, s1.get_rect(center=(buy_rect.centerx, buy_rect.top + 19)))
+    canvas.blit(s2, s2.get_rect(center=(buy_rect.centerx, buy_rect.top + 38)))
+
+
 def draw_shop_menu(canvas, font_small, player_name, coins, shop_merchant, shop_sign,
-                   merchant_quote="", quote_pop_age_ms=9999):
-    """繪製商店背景上的神秘商人（左櫃檯，帶呼吸上下浮動）、對話框與正上方置中的 SHOP 招牌。"""
+                   shop_panel=None, shop_icons=None, selected_index=None, scroll_y=0,
+                   merchant_quote="", quote_pop_age_ms=9999,
+                   owned_items=(), inventory=None, feedback="", feedback_ok=True):
+    """繪製商店背景上的神秘商人（左櫃檯，帶呼吸上下浮動）、對話框、招牌與右側商店面板。"""
     ticks = pygame.time.get_ticks()
     merchant_dy = round(1 * math.sin(ticks / 150))
 
@@ -812,6 +964,19 @@ def draw_shop_menu(canvas, font_small, player_name, coins, shop_merchant, shop_s
         img = frames.get(merchant_dy) or frames.get(0)
         if img is not None:
             canvas.blit(img, shop_merchant["pos"])
+
+    if shop_panel is not None:
+        panel_rect = shop_panel.get_rect(bottomright=_SHOP_PANEL_BOTTOM_RIGHT)
+        canvas.blit(shop_panel, panel_rect)
+        title_text = "ITEMS FOR SALE"
+        title_center = (panel_rect.centerx, panel_rect.top + 34)
+        shadow = font_small.render(title_text, True, (40, 28, 18))
+        canvas.blit(shadow, shadow.get_rect(center=(title_center[0] + 1, title_center[1] + 1)))
+        title = font_small.render(title_text, True, (255, 226, 138))
+        canvas.blit(title, title.get_rect(center=title_center))
+        _draw_shop_items(canvas, shop_icons, selected_index, scroll_y)
+        _draw_shop_detail(canvas, shop_icons, selected_index, coins=coins,
+                          owned_items=owned_items, inventory=inventory)
 
     if merchant_quote:
         pop_offset = 0
@@ -825,12 +990,15 @@ def draw_shop_menu(canvas, font_small, player_name, coins, shop_merchant, shop_s
 
     _draw_player_bar(canvas, font_small, player_name, coins=coins)
 
-    hint_rect = pygame.Rect(0, 0, 460, 26)
+    hint_rect = pygame.Rect(0, 0, 580, 26)
     hint_rect.midbottom = (config.INTERNAL_WIDTH // 2, config.INTERNAL_HEIGHT - 8)
     hint_bg = pygame.Surface(hint_rect.size, pygame.SRCALPHA)
     hint_bg.fill((16, 18, 28, 175))
     canvas.blit(hint_bg, hint_rect.topleft)
-    hint = font_small.render("Click Merchant: Talk  |  P: Player  |  ESC / Backspace: Back", True, (220, 225, 235))
+    if feedback:
+        hint = font_small.render(feedback, True, (125, 242, 150) if feedback_ok else (255, 118, 118))
+    else:
+        hint = font_small.render("Click Item: Info  |  BUY / Enter: Purchase  |  Wheel: Scroll  |  ESC: Back", True, (220, 225, 235))
     canvas.blit(hint, hint.get_rect(center=hint_rect.center))
 
 
@@ -899,14 +1067,14 @@ TUTORIAL_STEPS = (
         "tip": "Tip: Jump over Boss's ground shockwave to dodge it!",
     },
     {
-        "title": "TUTORIAL (3/4) : MELEE SKILLS (cut / slash)",
-        "prompt": "Press [ 1 ] (cut) or [ 2 ] (slash) to swing your sword",
-        "tip": "Tip: Skills consume blue Energy (EN), which regenerates over time.",
+        "title": "TUTORIAL (3/4) : ATTACK & SKILL (swing / slash)",
+        "prompt": "Press [ 1 ] (swing) or [ 2 ] (slash) to swing your sword",
+        "tip": "Tip: Attacks and skills consume blue Energy (EN), which regenerates over time.",
     },
     {
         "title": "TUTORIAL (4/4) : RANGED SKILL & POTIONS (arrow)",
         "prompt": "Press [ 3 ] (arrow) to shoot a poison arrow (DoT)",
-        "tip": "Tip: Green Potions drop periodically (by difficulty) to heal your HP!",
+        "tip": "Tip: Buy potions in the SHOP and press [ 4/5/6/7 ] to use them in battle!",
     },
 )
 

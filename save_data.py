@@ -110,8 +110,15 @@ def _parse(raw):
     owned = data.get("owned_items", [])
     if not isinstance(owned, list) or not all(isinstance(x, str) for x in owned):
         raise ValueError("owned_items must be a list of strings")
+    inventory = data.get("inventory", {})
+    if not isinstance(inventory, dict) or not all(
+        isinstance(k, str) and isinstance(v, int) and not isinstance(v, bool) and v >= 0
+        for k, v in inventory.items()
+    ):
+        raise ValueError("inventory must be a dict of item_id -> non-negative int")
     data["coins"] = coins
     data["owned_items"] = owned
+    data["inventory"] = inventory
     return data
  
  
@@ -248,21 +255,39 @@ def add_match(name, *, result, boss, difficulty, player_health, boss_health, enr
     return match
 
 
-def buy_item(name: str, item_id: str, price: int):
-    """使用金幣購買商品並存檔。金幣不足或已擁有時丟 SaveError。"""
+def buy_item(name: str, item_id: str, price: int, consumable: bool = False):
+    """使用金幣購買商品並存檔。consumable=True 可重複購買並存入 inventory；否則限購一次存入 owned_items。"""
     data = load_player(name)
     if data is None:
         raise PlayerNotFoundError(f"Player not found: {name}")
-    owned = data.setdefault("owned_items", [])
-    if item_id in owned:
-        raise SaveError("Already owned")
     coins = data.get("coins", 0)
     if coins < price:
         raise SaveError("Not enough coins")
+    if consumable:
+        inv = data.setdefault("inventory", {})
+        inv[item_id] = inv.get(item_id, 0) + 1
+    else:
+        owned = data.setdefault("owned_items", [])
+        if item_id in owned:
+            raise SaveError("Already owned")
+        owned.append(item_id)
     data["coins"] = coins - price
-    owned.append(item_id)
     _save(_player_path(data["name"]), data)
     return data
+
+
+def consume_item(name: str, item_id: str) -> dict[str, int]:
+    """消耗一瓶背包中的消耗品並存檔，回傳更新後的 inventory。"""
+    data = load_player(name)
+    if data is None:
+        raise PlayerNotFoundError(f"Player not found: {name}")
+    inv = data.setdefault("inventory", {})
+    count = inv.get(item_id, 0)
+    if count <= 0:
+        raise SaveError("Out of stock")
+    inv[item_id] = count - 1
+    _save(_player_path(data["name"]), data)
+    return dict(inv)
  
  
 def get_best_times(name) -> dict[tuple[str, str], float]:
@@ -303,4 +328,5 @@ def get_stats(name):
         "best_times": best,
         "coins": data.get("coins", 0),
         "owned_items": list(data.get("owned_items", [])),
+        "inventory": dict(data.get("inventory", {})),
     }

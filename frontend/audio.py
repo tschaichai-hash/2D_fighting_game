@@ -22,7 +22,6 @@ SFX_FILES = {
     "death": "sfx_death.wav",
     "jump": "sfx_jump.wav",
     "potion": "sfx_potion.wav",
-    "star": "sfx_star.wav",
     "enrage": "sfx_enrage.wav",
     "countdown": "sfx_countdown.wav",
     "fight": "sfx_fight.wav",
@@ -33,14 +32,14 @@ SFX_FILES = {
 # 各角色施放技能時對應的音效（近戰在起手瞬間播放，遠程在放出飛行道具時播放）
 SKILL_CAST_SFX = {
     ("soldier", "attack1"): "sword_light",
-    ("soldier", "attack2"): "sword_heavy",
+    ("soldier", "skill1"): "sword_heavy",
     ("boss", "attack1"): "boss_melee",
     ("demon", "attack1"): "boss_melee",
     ("skeleton", "attack1"): "boss_melee",
 }
 
 PROJECTILE_RELEASE_SFX = {
-    ("soldier", "attack3"): "bow_shoot",
+    ("soldier", "skill2"): "bow_shoot",
     ("boss", "attack2"): "boss_ranged",
     ("demon", "attack2"): "boss_ranged",
     ("skeleton", "attack2"): "boss_ranged",
@@ -153,19 +152,9 @@ class AudioManager:
                 if sfx_name:
                     self.play_sfx(sfx_name)
 
-        # 7. 玩家吃到藥水 / 無敵星星 / Boss 狂暴
-        player_idx = 1 - curr_state.ai_index
+        # 7. Boss 狂暴
         boss_idx = curr_state.ai_index
-        prev_p1, curr_p1 = prev_state.fighters[player_idx], curr_state.fighters[player_idx]
         prev_boss, curr_boss = prev_state.fighters[boss_idx], curr_state.fighters[boss_idx]
-
-        if len(curr_state.potions) < len(prev_state.potions) and (
-            curr_p1.health > prev_p1.health or curr_p1.potion_cooldown > prev_p1.potion_cooldown
-        ):
-            self.play_sfx("potion")
-
-        if curr_p1.invincible_frames > prev_p1.invincible_frames:
-            self.play_sfx("star")
 
         if curr_boss.enraged and not prev_boss.enraged:
             self.play_sfx("enrage")

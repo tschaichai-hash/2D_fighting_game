@@ -35,27 +35,11 @@ SHIELD_SCALE = 5
 ENERGY_REGEN_INTERVAL = 6
 ENERGY_REGEN_AMOUNT = 1
 
-# ===== 恢復藥水（各難度的掉落間隔、回血量與冷卻由 DIFFICULTIES 設定）=====
-POTION_INTERVAL_SECONDS = 5      # 預設每幾秒從天上掉下一瓶
-POTION_HEAL_PCT = 20             # 預設每吃到一次恢復最大血量的百分比（20%）
-POTION_SIZE = (26, 32)           # 藥水判定框 (寬, 高)
-POTION_FALL_SPEED = 5            # 藥水從天上掉下來的速度（每幀 px）
-POTION_COLOR = (80, 230, 120)    # 藥水主色（繪圖與 F1 判定框用）
-
 # ===== Boss 狂暴（Enrage）=====
 ENRAGE_SCALE_MULT = 2            # 狂暴時身形放大倍率（2 倍）
 ENRAGE_DAMAGE_MULT_PCT = 150     # 狂暴時攻擊傷害倍率（150% = 1.5 倍）
 ENRAGE_FLASH_INTERVAL = 8        # 紅色閃爍切換間隔（每幾幀閃一次）
 ENRAGE_TINT_COLOR = (95, 0, 0)   # 狂暴紅光疊加色（BLEND_RGB_ADD，只亮紅通道、不影響透明背景）
-
-# ===== 玩家無敵星星（Invincible Star）=====
-STAR_SIZE = POTION_SIZE          # 無敵星星判定框 (寬, 高)，與藥水一樣大 (26, 32)
-STAR_FALL_SPEED = 5              # 無敵星星從天上掉下來的速度（每幀 px）
-STAR_COLOR = (255, 225, 65)      # 無敵星星主色（繪圖與 F1 判定框用）
-INVINCIBLE_DAMAGE_MULT = 2       # 無敵時玩家所有攻擊傷害倍率（2 倍）
-INVINCIBLE_PASS_DMG_PCT = 5      # 無敵時身體穿過 Boss 兩側所消耗 Boss 最大血量的百分比（5%）
-INVINCIBLE_FLASH_INTERVAL = 6    # 無敵黃光閃爍切換間隔（每幾幀閃一次）
-INVINCIBLE_TINT_COLOR = (110, 95, 0)  # 無敵黃光疊加色（BLEND_RGB_ADD）
 
 # ===== 隨機（AI 用）=====
 # 遊戲邏輯不能用 random 模組，所以自己做一個「有種子」的亂數，種子存在遊戲狀態裡。
@@ -70,9 +54,9 @@ INPUT_UP     = 1 << 2
 INPUT_DOWN   = 1 << 3
 INPUT_PUNCH  = 1 << 4
 INPUT_KICK   = 1 << 5
-INPUT_SKILL1 = 1 << 6
-INPUT_SKILL2 = 1 << 7
-INPUT_SKILL3 = 1 << 8
+INPUT_ATTACK = 1 << 6
+INPUT_SKILL1 = 1 << 7
+INPUT_SKILL2 = 1 << 8
 
 # =====================================================================
 # 角色資料：每個角色一份，邏輯層和畫面層都從這裡讀
@@ -97,22 +81,22 @@ CHARACTERS: dict[str, dict[str, Any]] = {
             "idle":    {"file": "Soldier_Idle.png",     "frames": 6, "hold": 8},
             "walk":    {"file": "Soldier_Walk.png",     "frames": 8, "hold": 5},
             "attack1": {"file": "Soldier_Attack01.png", "frames": 6, "hold": 4, "loop": False},
-            "attack2": {"file": "Soldier_Attack02.png", "frames": 6, "hold": 4, "loop": False},
-            "attack3": {"file": "Soldier_Attack03.png", "frames": 9, "hold": 4, "loop": False},
+            "skill1":  {"file": "Soldier_Attack02.png", "frames": 6, "hold": 4, "loop": False},
+            "skill2":  {"file": "Soldier_Attack03.png", "frames": 9, "hold": 4, "loop": False},
             "hurt":    {"file": "Soldier_Hurt.png",     "frames": 4, "hold": 6, "loop": False},
             "death":   {"file": "Soldier_Death.png",    "frames": 4, "hold": 8, "loop": False},
         },
-        "skill_order": ("attack1", "attack2", "attack3"),
+        "skill_order": ("attack1", "skill1", "skill2"),
         "skills": {
-            "attack1": {"input": INPUT_SKILL1, "type": "melee", "cooldown": 3, "cost": 25,
-                        "damage": 8, "active_frames": (3, 5), "reach": 80},
-            "attack2": {"input": INPUT_SKILL2, "type": "melee", "cooldown": 7, "cost": 50,
-                        "damage": 18, "active_frames": (3, 6), "reach": 80},
+            "attack1": {"input": INPUT_ATTACK, "type": "melee", "cooldown": 1, "cost": 5,
+                        "damage": 10, "active_frames": (3, 5), "reach": 80},
+            "skill1": {"input": INPUT_SKILL1, "type": "melee", "cooldown": 7, "cost": 50,
+                        "damage": 25, "active_frames": (3, 6), "reach": 80},
             # 弓箭：命中後變成持續傷害，持續秒數 = damage // dot_per_second（24 // 6 = 4 秒）
-            "attack3": {
-                "input": INPUT_SKILL3, "type": "ranged", "cooldown": 10, "cost": 75,
-                "hit_damage": 10,          # 新增：命中的初始傷害（可依手感調整）
-                "damage": 24, "dot_per_second": 6, "release_frame": 7,
+            "skill2": {
+                "input": INPUT_SKILL2, "type": "ranged", "cooldown": 10, "cost": 75,
+                "hit_damage": 20,          # 新增：命中的初始傷害（可依手感調整）
+                "damage": 42, "dot_per_second": 6, "release_frame": 7,
                 "projectile": {"style": "arrow", "speed": 16, "length": 50, "height": 10,
                             "y_above_foot": 50, "spawn_offset": 65, "color": (235, 225, 190)}
             },
@@ -247,31 +231,19 @@ DIFFICULTIES: dict[str, dict[str, Any]] = {
     "easy":    {"name": "EASY",    "boss_health": 200, "damage_pct": 70,  "speed_pct": 60,  "cooldown_pct": 160,
                 "start_delay": 120, "think_interval": 45, "attack_weight": 40,  "ranged_weight": 20,
                 "approach_weight": 50, "retreat_weight": 15, "idle_weight": 40,
-                "ranged_min_dist": 350, "spawn_potion": True,
-                "potion_interval": (5, 5), "potion_heal_pct": 20, "potion_cooldown": 0,
-                "enrage_hp": 0,
-                "star_interval": (20, 40), "invincible_duration": 7},
+                "ranged_min_dist": 350, "enrage_hp": 0},
     "normal":  {"name": "NORMAL",  "boss_health": 300, "damage_pct": 100, "speed_pct": 100, "cooldown_pct": 100,
                 "start_delay": 90,  "think_interval": 30, "attack_weight": 60,  "ranged_weight": 30,
                 "approach_weight": 60, "retreat_weight": 10, "idle_weight": 20,
-                "ranged_min_dist": 300, "spawn_potion": True,
-                "potion_interval": (10, 10), "potion_heal_pct": 20, "potion_cooldown": 5,
-                "enrage_hp": 100,
-                "star_interval": (20, 40), "invincible_duration": 7},
+                "ranged_min_dist": 300, "enrage_hp": 100},
     "hard":    {"name": "HARD",    "boss_health": 400, "damage_pct": 125, "speed_pct": 125, "cooldown_pct": 70,
                 "start_delay": 45,  "think_interval": 18, "attack_weight": 80,  "ranged_weight": 40,
                 "approach_weight": 70, "retreat_weight": 5,  "idle_weight": 8,
-                "ranged_min_dist": 250, "spawn_potion": True,
-                "potion_interval": (10, 20), "potion_heal_pct": 10, "potion_cooldown": 0,
-                "enrage_hp_pct": 50,
-                "star_interval": (30, 60), "invincible_duration": 5},
+                "ranged_min_dist": 250, "enrage_hp_pct": 50},
     "extreme": {"name": "EXTREME", "boss_health": 500, "damage_pct": 160, "speed_pct": 150, "cooldown_pct": 50,
                 "start_delay": 20,  "think_interval": 8,  "attack_weight": 100, "ranged_weight": 50,
                 "approach_weight": 80, "retreat_weight": 0,  "idle_weight": 0,
-                "ranged_min_dist": 200, "spawn_potion": False,
-                "potion_interval": (0, 0), "potion_heal_pct": 0, "potion_cooldown": 0,
-                "enrage_hp_pct": 50,
-                "star_interval": (30, 60), "invincible_duration": 5},
+                "ranged_min_dist": 200, "enrage_hp_pct": 50},
 }
 
 # ===== 背景 =====
@@ -281,6 +253,7 @@ MENU_BACKGROUND_FILE = "bg_menu.jpg"
 SHOP_BACKGROUND_FILE = "bg_shop.jpg"
 SHOP_MERCHANT_FILE = "assets/ui/shop_merchant.png"
 SHOP_SIGN_FILE = "assets/ui/shop_sign.png"
+SHOP_PANEL_FILE = "assets/ui/shop_panel.png"
 SHOW_GROUND_LINE = True                  # 白色地板線（除錯用）。遊戲中按 F2 也能開關
 
 # ===== 音效與音樂 =====
@@ -304,9 +277,46 @@ SHOP_MERCHANT_QUOTES: tuple[str, ...] = (
     "Fresh potions, maybe...",
 )
 
-# 預設六個商品欄位（2 排 x 3 欄），目前先預留空位，之後可直接加進商品設定：
-# {"id": "item_id", "name": "Item Name", "price": 150, "desc": "Effect", "icon": "sword", "color": (220, 230, 245)}
-SHOP_ITEMS: tuple[dict[str, Any], ...] = ()
+# 商店商品設定（consumable=True 可重複購買，戰鬥中按 4/5/6/7 使用；False 為永久裝備，限購一次）
+SHOP_POTION_ORDER: tuple[str, ...] = ("potion_red", "potion_blue", "potion_green", "potion_purple")
+SHOP_ITEMS: tuple[dict[str, Any], ...] = (
+    {"id": "potion_red",    "name": "Red Potion",    "price": 100,  "consumable": True,  "heal": 20,
+     "desc": "Instantly restores 20 HP. (Key: 4)",
+     "icon": "assets/ui/items/potion_red.png"},
+    {"id": "potion_blue",   "name": "Blue Potion",   "price": 200,  "consumable": True,  "duration": 10,
+     "desc": "Halves skill CD (excl. basic attack) for 10s. (Key: 5)",
+     "icon": "assets/ui/items/potion_blue.png"},
+    {"id": "potion_green",  "name": "Green Potion",  "price": 200,  "consumable": True,  "duration": 15,
+     "desc": "Doubles energy regen rate for 15s. (Key: 6)",
+     "icon": "assets/ui/items/potion_green.png"},
+    {"id": "potion_purple", "name": "Purple Potion", "price": 250,  "consumable": True,  "duration": 20,
+     "desc": "Triples DoT damage (3x) for 20s. (Key: 7)",
+     "icon": "assets/ui/items/potion_purple.png"},
+    {"id": "sword",         "name": "Dagger",        "price": 1000, "consumable": False,
+     "melee_bonus": 5,
+     "desc": "Permanent: Melee DMG +5 (basic & skill 1).",
+     "icon": "assets/ui/items/sword.png"},
+    {"id": "axe",           "name": "Battle Axe",    "price": 5000, "consumable": False,
+     "melee_bonus": 15,
+     "desc": "Permanent: Melee DMG +15 (basic & skill 1).",
+     "icon": "assets/ui/items/axe.png"},
+    {"id": "ring",          "name": "Ruby Ring",     "price": 5000, "consumable": False,
+     "melee_bonus": 10, "ranged_bonus": 10, "dot_bonus": 10,
+     "desc": "Permanent: All DMG +10 (melee, ranged, DoT).",
+     "icon": "assets/ui/items/ring.png"},
+    {"id": "crossbow",      "name": "Crossbow",      "price": 1000, "consumable": False,
+     "ranged_bonus": 10,
+     "desc": "Permanent: Ranged DMG +10 (excl. DoT).",
+     "icon": "assets/ui/items/crossbow.png"},
+    {"id": "boots",         "name": "Boots",         "price": 5000, "consumable": False,
+     "speed_pct": 150, "jump_pct": 150,
+     "desc": "Permanent: Move speed x1.5, jump speed x1.5.",
+     "icon": "assets/ui/items/boots.png"},
+    {"id": "helmet",        "name": "Helmet",        "price": 5000, "consumable": False,
+     "hp_pct": 150,
+     "desc": "Permanent: Max HP x1.5.",
+     "icon": "assets/ui/items/helmet.png"},
+)
 
 # ===== 除錯 =====
 DEBUG_INPUT = False              # True：輸入改變時在終端機印出二進位
