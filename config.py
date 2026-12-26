@@ -278,6 +278,9 @@ DIFFICULTIES: dict[str, dict[str, Any]] = {
 BACKGROUND_DIR = "assets/backgrounds"    # 要和你實際的資料夾名稱一致（asset 或 assets）
 BACKGROUND_FILE = "bg_stage1.png"
 MENU_BACKGROUND_FILE = "bg_menu.jpg"
+SHOP_BACKGROUND_FILE = "bg_shop.jpg"
+SHOP_MERCHANT_FILE = "assets/ui/shop_merchant.png"
+SHOP_SIGN_FILE = "assets/ui/shop_sign.png"
 SHOW_GROUND_LINE = True                  # 白色地板線（除錯用）。遊戲中按 F2 也能開關
 
 # ===== 音效與音樂 =====
@@ -290,6 +293,16 @@ SFX_VOLUME = 0.75                # 音效音量 (0.0 ~ 1.0)
 COIN_REWARD_FAST = 300           # 50 秒以內打贏 Boss
 COIN_REWARD_MEDIUM = 200         # 50 ~ 200 秒打贏 Boss
 COIN_REWARD_SLOW = 100           # 200 秒以上打贏 Boss
+
+# 商人對話框台詞（第一句是剛進商店時的預設台詞，點擊商人或對話框會隨機切換；可自由增刪修改，支援中英文）
+SHOP_MERCHANT_QUOTES: tuple[str, ...] = (
+    "Take a look! :3",
+    "No refunds, heehee~",
+    "Got coins? I got goods!",
+    "That's la peace~",
+    "Mambo!",
+    "Fresh potions, maybe...",
+)
 
 # 預設六個商品欄位（2 排 x 3 欄），目前先預留空位，之後可直接加進商品設定：
 # {"id": "item_id", "name": "Item Name", "price": 150, "desc": "Effect", "icon": "sword", "color": (220, 230, 245)}

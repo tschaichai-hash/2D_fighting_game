@@ -427,20 +427,6 @@ def get_shop_hut_rect():
     return pygame.Rect(495, 355, 115, 122)
 
 
-def get_shop_item_rects():
-    """商店介面 6 個商品格（2 排 x 3 欄）的 pygame.Rect 串列。"""
-    slot_w, slot_h, gap_x, gap_y = 216, 124, 18, 14
-    total_w = 3 * slot_w + 2 * gap_x
-    x0 = (config.INTERNAL_WIDTH - total_w) // 2
-    y0 = 164
-    rects = []
-    for i in range(6):
-        col = i % 3
-        row = i // 3
-        rects.append(pygame.Rect(x0 + col * (slot_w + gap_x), y0 + row * (slot_h + gap_y), slot_w, slot_h))
-    return rects
-
-
 def get_player_option_rects(players):
     """回傳玩家選擇清單中每個玩家按鈕的 (player_name, pygame.Rect)。"""
     cx = config.INTERNAL_WIDTH // 2
@@ -706,108 +692,146 @@ def draw_difficulty_menu(canvas, font_title, font_option, font_small, selected_i
         canvas.blit(hint_surf, hint_surf.get_rect(center=(cx, panel_rect.bottom - dy)))
 
 
-# ---------------------------------------------------------------- 商店介面（6 個商品格）
-def _draw_shop_icon(canvas, icon_type, cx, cy, color):
-    """繪製商店商品的簡潔像素風圖示。"""
-    if icon_type == "sword":
-        pygame.draw.line(canvas, color, (cx - 12, cy + 12), (cx + 12, cy - 12), 4)
-        pygame.draw.line(canvas, (180, 135, 80), (cx - 10, cy + 4), (cx - 2, cy + 12), 3)
-    elif icon_type == "shield":
-        pts = [(cx, cy - 14), (cx + 12, cy - 8), (cx + 10, cy + 6), (cx, cy + 14), (cx - 10, cy + 6), (cx - 12, cy - 8)]
-        pygame.draw.polygon(canvas, color, pts)
-        pygame.draw.polygon(canvas, (255, 255, 255), pts, 2)
-    elif icon_type == "potion":
-        pygame.draw.rect(canvas, (210, 235, 245), (cx - 5, cy - 13, 10, 5))
-        pygame.draw.circle(canvas, color, (cx, cy + 3), 11)
-        pygame.draw.circle(canvas, (230, 255, 240), (cx, cy + 3), 11, 2)
-    elif icon_type == "boots":
-        pygame.draw.rect(canvas, color, (cx - 8, cy - 12, 10, 18), border_radius=2)
-        pygame.draw.rect(canvas, color, (cx - 8, cy + 2, 18, 9), border_radius=2)
-    elif icon_type == "gem":
-        pts = [(cx, cy - 14), (cx + 11, cy), (cx, cy + 14), (cx - 11, cy)]
-        pygame.draw.polygon(canvas, color, pts)
-        pygame.draw.polygon(canvas, (230, 250, 255), pts, 2)
-    elif icon_type == "crown":
-        pts = [(cx - 13, cy + 8), (cx - 13, cy - 6), (cx - 6, cy + 1), (cx, cy - 10),
-               (cx + 6, cy + 1), (cx + 13, cy - 6), (cx + 13, cy + 8)]
-        pygame.draw.polygon(canvas, color, pts)
-        pygame.draw.rect(canvas, (200, 150, 40), (cx - 13, cy + 7, 26, 4))
+# ---------------------------------------------------------------- 商店場景
+_SHOP_BUBBLE_TAIL_TIP = (348, 212)
+_SHOP_BUBBLE_LEFT = 366
+_SHOP_BUBBLE_CENTER_Y = 186
+_SHOP_BUBBLE_MAX_W = 240
+_SHOP_CJK_FONT_CACHE: dict[int, pygame.font.Font] = {}
 
 
-def draw_shop_menu(canvas, font_title, font_option, font_small, selected_index,
-                   player_name, coins, owned_items, feedback="", feedback_ok=True):
-    """繪製預設 6 個商品格的商店介面，使用金幣購買。"""
-    _dim_overlay(canvas, 145)
-    _draw_player_bar(canvas, font_small, player_name, coins=coins)
-    cx = config.INTERNAL_WIDTH // 2
+def _get_shop_bubble_font(text, fallback_font):
+    """台詞含非 ASCII（例如中文）時自動改用系統中文字型，避免缺字變方框。"""
+    if not any(ord(ch) > 127 for ch in text):
+        return fallback_font
+    if 16 not in _SHOP_CJK_FONT_CACHE:
+        _SHOP_CJK_FONT_CACHE[16] = pygame.font.SysFont("microsoftjhenghei,notosanstc", 16, bold=True)
+    return _SHOP_CJK_FONT_CACHE[16]
 
-    panel_rect = pygame.Rect(0, 0, 740, 438)
-    panel_rect.center = (cx, config.INTERNAL_HEIGHT // 2 + 24)
-    pygame.draw.rect(canvas, (24, 26, 36), panel_rect, border_radius=12)
-    pygame.draw.rect(canvas, (255, 215, 90), panel_rect, 2, border_radius=12)
 
-    title_surf = font_title.render("ITEM SHOP", True, (255, 225, 100))
-    canvas.blit(title_surf, (panel_rect.x + 28, panel_rect.top + 18))
-
-    coin_badge = pygame.Rect(panel_rect.right - 190, panel_rect.top + 20, 162, 34)
-    pygame.draw.rect(canvas, (40, 34, 20), coin_badge, border_radius=8)
-    pygame.draw.rect(canvas, (255, 215, 90), coin_badge, 1, border_radius=8)
-    coin_surf = font_option.render(f"{coins} G", True, (255, 225, 90))
-    canvas.blit(coin_surf, coin_surf.get_rect(center=coin_badge.center))
-
-    sub_surf = font_small.render("Defeat Bosses faster to earn more coins (<=50s: 300G | 50-200s: 200G | >200s: 100G)",
-                                 True, (185, 190, 205))
-    canvas.blit(sub_surf, (panel_rect.x + 28, panel_rect.top + 62))
-
-    owned_set = set(owned_items or ())
-    rects = get_shop_item_rects()
-    for i, rect in enumerate(rects):
-        item = config.SHOP_ITEMS[i] if i < len(config.SHOP_ITEMS) else None
-        is_selected = (i == selected_index)
-
-        if item is None:
-            bg = (38, 42, 56) if is_selected else (28, 30, 38)
-            border = (255, 225, 100) if is_selected else (65, 70, 85)
-            pygame.draw.rect(canvas, bg, rect, border_radius=10)
-            pygame.draw.rect(canvas, border, rect, 3 if is_selected else 1, border_radius=10)
-            slot_surf = font_small.render(f"SLOT {i + 1}", True, (150, 155, 175) if is_selected else (105, 110, 125))
-            canvas.blit(slot_surf, slot_surf.get_rect(center=(rect.centerx, rect.centery - 10)))
-            empty_surf = font_small.render("EMPTY", True, (125, 130, 145))
-            canvas.blit(empty_surf, empty_surf.get_rect(center=(rect.centerx, rect.centery + 12)))
+def _wrap_bubble_text(font, text, max_w):
+    """依最大寬度自動換行，同時支援英文空白斷詞與中文逐字換行。"""
+    lines: list[str] = []
+    for paragraph in text.splitlines() or [""]:
+        if not paragraph:
+            lines.append("")
+            continue
+        if font.size(paragraph)[0] <= max_w:
+            lines.append(paragraph)
             continue
 
-        is_owned = item["id"] in owned_set
-        affordable = coins >= item["price"]
-        bg = (46, 54, 76) if is_selected else (32, 36, 48)
-        border = (255, 225, 100) if is_selected else ((95, 210, 130) if is_owned else (75, 80, 98))
-        pygame.draw.rect(canvas, bg, rect, border_radius=10)
-        pygame.draw.rect(canvas, border, rect, 3 if is_selected else 1, border_radius=10)
+        # 有空白且全是 ASCII 時以單字斷行，其餘逐字斷行
+        is_spaced_ascii = (" " in paragraph) and all(ord(ch) <= 127 for ch in paragraph)
+        tokens = paragraph.split(" ") if is_spaced_ascii else list(paragraph)
+        sep = " " if is_spaced_ascii else ""
 
-        _draw_shop_icon(canvas, item.get("icon", "gem"), rect.centerx, rect.y + 28, item.get("color", (220, 220, 235)))
+        cur = ""
+        for tok in tokens:
+            candidate = tok if not cur else (cur + sep + tok)
+            if font.size(candidate)[0] <= max_w:
+                cur = candidate
+            else:
+                if cur:
+                    lines.append(cur)
+                cur = tok
+        if cur:
+            lines.append(cur)
+    return lines or [""]
 
-        name_surf = font_option.render(item["name"], True, (240, 244, 255))
-        canvas.blit(name_surf, name_surf.get_rect(center=(rect.centerx, rect.y + 60)))
 
-        desc_surf = font_small.render(item["desc"], True, (175, 182, 200))
-        canvas.blit(desc_surf, desc_surf.get_rect(center=(rect.centerx, rect.y + 82)))
+def get_shop_merchant_rect():
+    """商店左側商人的點擊範圍。"""
+    return pygame.Rect(190, 168, 192, 190)
 
-        if is_owned:
-            tag_text, tag_col = "OWNED", (115, 240, 145)
-        elif affordable:
-            tag_text, tag_col = f"{item['price']} G", (255, 225, 90)
-        else:
-            tag_text, tag_col = f"{item['price']} G", (235, 100, 100)
-        tag_surf = font_small.render(tag_text, True, tag_col)
-        canvas.blit(tag_surf, tag_surf.get_rect(center=(rect.centerx, rect.y + 106)))
 
-    if feedback:
-        fb_col = (115, 240, 145) if feedback_ok else (255, 110, 110)
-        fb_surf = font_small.render(feedback, True, fb_col)
-        canvas.blit(fb_surf, fb_surf.get_rect(center=(cx, panel_rect.bottom - 38)))
+def get_shop_bubble_rect(font, text, dy=0):
+    """計算商人對話框的外框 Rect，供繪圖與滑鼠點擊共用。"""
+    bubble_font = _get_shop_bubble_font(text, font)
+    lines = _wrap_bubble_text(bubble_font, text, _SHOP_BUBBLE_MAX_W)
+    pad_x, pad_y, line_gap = 14, 9, 4
+    text_w = max((bubble_font.size(line)[0] for line in lines), default=40)
+    text_h = len(lines) * bubble_font.get_linesize() + max(0, len(lines) - 1) * line_gap
+    rect = pygame.Rect(0, 0, max(92, text_w + pad_x * 2), max(36, text_h + pad_y * 2))
+    rect.midleft = (_SHOP_BUBBLE_LEFT, _SHOP_BUBBLE_CENTER_Y + dy)
+    # 避免過長的自訂台詞超出右邊螢幕
+    if rect.right > config.INTERNAL_WIDTH - 16:
+        rect.right = config.INTERNAL_WIDTH - 16
+    return rect
 
-    hint_surf = font_small.render("WASD / Arrows: Select   |   Enter / Space / Click: Buy   |   ESC: Back",
-                                  True, (170, 175, 190))
-    canvas.blit(hint_surf, hint_surf.get_rect(center=(cx, panel_rect.bottom - 16)))
+
+def _draw_merchant_bubble(canvas, font, text, dy=0, pop_offset=0):
+    """繪製參考圖風格的奶油白黑邊像素對話框與指向商人的小尾巴。"""
+    bubble_font = _get_shop_bubble_font(text, font)
+    lines = _wrap_bubble_text(bubble_font, text, _SHOP_BUBBLE_MAX_W)
+    rect = get_shop_bubble_rect(font, text, dy=dy + pop_offset)
+
+    # 尾巴三角（指向商人兜帽右側）
+    tail_tip = (_SHOP_BUBBLE_TAIL_TIP[0], _SHOP_BUBBLE_TAIL_TIP[1] + dy + pop_offset)
+    tail_top = (rect.x + 2, min(rect.bottom - 14, max(rect.top + 10, rect.centery - 4)))
+    tail_bot = (rect.x + 2, min(rect.bottom - 7, tail_top[1] + 13))
+    tail_pts = [tail_tip, tail_top, tail_bot]
+
+    fill_color = (246, 240, 224)
+    border_color = (48, 36, 28)
+    text_color = (38, 28, 22)
+
+    # 微弱陰影
+    shadow_surf = pygame.Surface(canvas.get_size(), pygame.SRCALPHA)
+    pygame.draw.rect(shadow_surf, (25, 18, 12, 85), rect.move(2, 3), border_radius=10)
+    pygame.draw.polygon(shadow_surf, (25, 18, 12, 85), [(x + 2, y + 3) for x, y in tail_pts])
+    canvas.blit(shadow_surf, (0, 0))
+
+    # 主體與邊框
+    pygame.draw.rect(canvas, fill_color, rect, border_radius=10)
+    pygame.draw.rect(canvas, border_color, rect, 2, border_radius=10)
+
+    # 尾巴填充蓋掉接合處邊框，再只畫上下兩條外邊線
+    pygame.draw.polygon(canvas, fill_color, tail_pts)
+    pygame.draw.line(canvas, border_color, tail_tip, tail_top, 2)
+    pygame.draw.line(canvas, border_color, tail_tip, tail_bot, 2)
+
+    # 文字置中排版
+    line_h = bubble_font.get_linesize()
+    line_gap = 4
+    total_h = len(lines) * line_h + max(0, len(lines) - 1) * line_gap
+    y = rect.centery - total_h // 2
+    for line in lines:
+        surf = bubble_font.render(line, True, text_color)
+        canvas.blit(surf, surf.get_rect(centerx=rect.centerx, top=y))
+        y += line_h + line_gap
+
+
+def draw_shop_menu(canvas, font_small, player_name, coins, shop_merchant, shop_sign,
+                   merchant_quote="", quote_pop_age_ms=9999):
+    """繪製商店背景上的神秘商人（左櫃檯，帶呼吸上下浮動）、對話框與正上方置中的 SHOP 招牌。"""
+    ticks = pygame.time.get_ticks()
+    merchant_dy = round(1 * math.sin(ticks / 150))
+
+    if shop_merchant is not None:
+        frames = shop_merchant["frames"]
+        img = frames.get(merchant_dy) or frames.get(0)
+        if img is not None:
+            canvas.blit(img, shop_merchant["pos"])
+
+    if merchant_quote:
+        pop_offset = 0
+        if 0 <= quote_pop_age_ms < 160:
+            # 切換台詞時輕微上跳彈回，增加點擊回饋感
+            pop_offset = -round(5 * math.sin(math.pi * quote_pop_age_ms / 160))
+        _draw_merchant_bubble(canvas, font_small, merchant_quote, dy=merchant_dy, pop_offset=pop_offset)
+
+    if shop_sign is not None:
+        canvas.blit(shop_sign, shop_sign.get_rect(midtop=(config.INTERNAL_WIDTH // 2, 10)))
+
+    _draw_player_bar(canvas, font_small, player_name, coins=coins)
+
+    hint_rect = pygame.Rect(0, 0, 460, 26)
+    hint_rect.midbottom = (config.INTERNAL_WIDTH // 2, config.INTERNAL_HEIGHT - 8)
+    hint_bg = pygame.Surface(hint_rect.size, pygame.SRCALPHA)
+    hint_bg.fill((16, 18, 28, 175))
+    canvas.blit(hint_bg, hint_rect.topleft)
+    hint = font_small.render("Click Merchant: Talk  |  P: Player  |  ESC / Backspace: Back", True, (220, 225, 235))
+    canvas.blit(hint, hint.get_rect(center=hint_rect.center))
 
 
 def draw_player_menu(canvas, font_title, font_option, font_small, players, current_player,

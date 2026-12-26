@@ -155,3 +155,61 @@ def load_shield():
         right.append(big)
         left.append(pygame.transform.flip(big, True, False))
     return right, left
+
+
+def load_shop_merchant():
+    """載入商店商人圖並預先產生呼吸上下浮動影格（含固定櫃檯與綠色藥水遮罩），失敗回傳 None。"""
+    path = os.path.join(BASE_DIR, config.SHOP_MERCHANT_FILE)
+    try:
+        raw = pygame.image.load(path).convert_alpha()
+    except (pygame.error, FileNotFoundError):
+        print(f"[素材] 找不到或讀不到商人圖片：{path}")
+        return None
+
+    bbox = raw.get_bounding_rect(min_alpha=128)
+    if bbox.w <= 0 or bbox.h <= 0:
+        return None
+    cropped = raw.subsurface(bbox)
+    scale = 248 / cropped.get_height()
+    scaled = pygame.transform.smoothscale(
+        cropped, (round(cropped.get_width() * scale), round(cropped.get_height() * scale))
+    )
+
+    # 預先製作固定在螢幕座標上的櫃檯後緣與綠色藥水瓶頸／瓶塞遮罩
+    mask = pygame.Surface((config.INTERNAL_WIDTH, config.INTERNAL_HEIGHT), pygame.SRCALPHA)
+    counter_poly = [(0, 392), (108, 372), (440, 312), (960, 218), (960, 540), (0, 540)]
+    green_cork_poly = [
+        (220, 336), (232, 336), (232, 343), (235, 343), (235, 349), (232, 349),
+        (232, 358), (219, 358), (219, 349), (217, 349), (217, 343), (220, 343),
+    ]
+    pygame.draw.polygon(mask, (255, 255, 255, 255), counter_poly)
+    pygame.draw.polygon(mask, (255, 255, 255, 255), green_cork_poly)
+
+    # 只裁切商人可見區塊來節省記憶體；呼吸時商人上下移動，但櫃檯與藥水遮罩保持固定
+    crop_rect = pygame.Rect(185, 160, 215, 220)
+    frames = {}
+    for dy in range(-3, 4):
+        layer = pygame.Surface((config.INTERNAL_WIDTH, config.INTERNAL_HEIGHT), pygame.SRCALPHA)
+        layer.blit(scaled, scaled.get_rect(midtop=(286, 170 + dy)))
+        layer.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_SUB)
+        frames[dy] = layer.subsurface(crop_rect).copy()
+
+    return {"pos": crop_rect.topleft, "frames": frames}
+
+
+def load_shop_sign():
+    """載入商店招牌圖並等比縮放至適合上方置中的大小，失敗回傳 None。"""
+    path = os.path.join(BASE_DIR, config.SHOP_SIGN_FILE)
+    try:
+        raw = pygame.image.load(path).convert_alpha()
+    except (pygame.error, FileNotFoundError):
+        print(f"[素材] 找不到或讀不到商店招牌：{path}")
+        return None
+
+    bbox = raw.get_bounding_rect(min_alpha=128)
+    if bbox.w <= 0 or bbox.h <= 0:
+        return None
+    cropped = raw.subsurface(bbox)
+    target_w = 304
+    target_h = round(target_w * cropped.get_height() / cropped.get_width())
+    return pygame.transform.smoothscale(cropped, (target_w, target_h))

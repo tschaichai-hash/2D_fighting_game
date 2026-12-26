@@ -1,3 +1,4 @@
+import random
 import pygame
 import config
 import save_data
@@ -35,6 +36,9 @@ def main():
         for s in config.STAGES
     }
     menu_background = assets.load_background(config.MENU_BACKGROUND_FILE)
+    shop_background = assets.load_background(config.SHOP_BACKGROUND_FILE)
+    shop_merchant = assets.load_shop_merchant()
+    shop_sign = assets.load_shop_sign()
     sfx = audio.AudioManager()
     sfx.play_bgm("menu")
     font = pygame.font.Font(None, 22)
@@ -74,9 +78,8 @@ def main():
     best_times: dict[tuple[str, str], float] = {}
     player_input_text = ""
     player_error = ""
-    shop_index = 0
-    shop_feedback = ""
-    shop_feedback_ok = True
+    shop_quote = config.SHOP_MERCHANT_QUOTES[0] if config.SHOP_MERCHANT_QUOTES else ""
+    shop_quote_changed_at = -9999
     screen = SCREEN_STAGE if current_player else SCREEN_PLAYER
     if screen == SCREEN_PLAYER:
         pygame.key.start_text_input()
@@ -111,26 +114,24 @@ def main():
             pass
 
     def open_shop():
-        nonlocal screen, shop_feedback
+        nonlocal screen, shop_quote, shop_quote_changed_at
         screen = SCREEN_SHOP
-        shop_feedback = ""
+        shop_quote = config.SHOP_MERCHANT_QUOTES[0] if config.SHOP_MERCHANT_QUOTES else ""
+        shop_quote_changed_at = pygame.time.get_ticks()
         sfx.play_sfx("menu_confirm")
 
-    def buy_selected_item(idx):
-        nonlocal shop_feedback, shop_feedback_ok
-        if current_player is None or not (0 <= idx < len(config.SHOP_ITEMS)):
+    def next_merchant_quote():
+        nonlocal shop_quote, shop_quote_changed_at
+        quotes = config.SHOP_MERCHANT_QUOTES
+        if not quotes:
             return
-        item = config.SHOP_ITEMS[idx]
-        try:
-            save_data.buy_item(current_player, item["id"], item["price"])
-            refresh_player()
-            shop_feedback = f"Purchased {item['name']}!"
-            shop_feedback_ok = True
-            sfx.play_sfx("potion")
-        except save_data.SaveError as e:
-            shop_feedback = str(e)
-            shop_feedback_ok = False
-            sfx.play_sfx("menu_move")
+        if len(quotes) > 1:
+            choices = [q for q in quotes if q != shop_quote]
+            shop_quote = random.choice(choices) if choices else random.choice(quotes)
+        else:
+            shop_quote = quotes[0]
+        shop_quote_changed_at = pygame.time.get_ticks()
+        sfx.play_sfx("menu_move")
 
     def unlocked_count(boss):
         """這一關解鎖了幾個難度：EASY 一定開放，打贏前一個難度才開放下一個。"""
@@ -350,34 +351,12 @@ def main():
                         sfx.play_sfx("menu_move")
                     elif event.key == pygame.K_p:
                         open_player_menu()
-                    elif event.key in (pygame.K_LEFT, pygame.K_a):
-                        shop_index = (shop_index - 1) % 6
-                        sfx.play_sfx("menu_move")
-                    elif event.key in (pygame.K_RIGHT, pygame.K_d):
-                        shop_index = (shop_index + 1) % 6
-                        sfx.play_sfx("menu_move")
-                    elif event.key in (pygame.K_UP, pygame.K_w):
-                        shop_index = (shop_index - 3) % 6
-                        sfx.play_sfx("menu_move")
-                    elif event.key in (pygame.K_DOWN, pygame.K_s):
-                        shop_index = (shop_index + 3) % 6
-                        sfx.play_sfx("menu_move")
-                    elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
-                        buy_selected_item(shop_index)
-                elif event.type == pygame.MOUSEMOTION:
-                    for i, rect in enumerate(render.get_shop_item_rects()):
-                        if rect.collidepoint(event.pos):
-                            shop_index = i
-                            break
                 elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                     if render.get_player_bar_rect().collidepoint(event.pos):
                         open_player_menu()
-                    else:
-                        for i, rect in enumerate(render.get_shop_item_rects()):
-                            if rect.collidepoint(event.pos):
-                                shop_index = i
-                                buy_selected_item(i)
-                                break
+                    elif (render.get_shop_merchant_rect().collidepoint(event.pos)
+                          or (shop_quote and render.get_shop_bubble_rect(font, shop_quote).collidepoint(event.pos))):
+                        next_merchant_quote()
 
             # ---- 難度選擇畫面（某一關內）
             elif screen == SCREEN_DIFFICULTY:
@@ -526,7 +505,7 @@ def main():
             elif countdown_frames > 0:
                 render.draw_countdown(canvas, font_countdown, countdown_frames)
         else:
-            render.draw_background(canvas, menu_background)
+            render.draw_background(canvas, shop_background if screen == SCREEN_SHOP else menu_background)
             if screen == SCREEN_PLAYER:
                 render.draw_player_menu(
                     canvas,
@@ -556,15 +535,13 @@ def main():
             elif screen == SCREEN_SHOP:
                 render.draw_shop_menu(
                     canvas,
-                    font_menu_title,
-                    font_menu_option,
                     font,
-                    shop_index,
                     current_player,
                     coins,
-                    owned_items,
-                    shop_feedback,
-                    shop_feedback_ok,
+                    shop_merchant,
+                    shop_sign,
+                    merchant_quote=shop_quote,
+                    quote_pop_age_ms=pygame.time.get_ticks() - shop_quote_changed_at,
                 )
             elif screen == SCREEN_DIFFICULTY:
                 render.draw_difficulty_menu(
