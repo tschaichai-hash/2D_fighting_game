@@ -5,7 +5,6 @@ AI 的輸出跟玩家鍵盤一樣，是一個整數（bitmask）：按了哪些�
 
 行為由 config.DIFFICULTIES 的參數決定，不同難度只是不同的數字。
 """
-from dataclasses import replace
 import config
 from core.chars import char_of, center_x, hitbox_size, size_mult
 from core.rng import rand_below

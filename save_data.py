@@ -293,13 +293,9 @@ def consume_item(name: str, item_id: str) -> dict[str, int]:
     return dict(inv)
  
  
-def get_best_times(name) -> dict[tuple[str, str], float]:
-    """每個打贏過的 (boss, difficulty) -> 最快通關秒數。闖關模式用它判斷「這個難度打完了沒」來解鎖下一個難度。"""
-    data = load_player(name)
-    if data is None:
-        raise PlayerNotFoundError(f"Player not found: {name}")
+def _compute_best_times(matches) -> dict[tuple[str, str], float]:
     best: dict[tuple[str, str], float] = {}
-    for m in data["matches"]:
+    for m in matches:
         if m["result"] != "win":
             continue
         key = (m["boss"], m["difficulty"])
@@ -307,6 +303,14 @@ def get_best_times(name) -> dict[tuple[str, str], float]:
         if key not in best or dur < best[key]:
             best[key] = dur
     return best
+
+
+def get_best_times(name) -> dict[tuple[str, str], float]:
+    """每個打贏過的 (boss, difficulty) -> 最快通關秒數。闖關模式用它判斷「這個難度打完了沒」來解鎖下一個難度。"""
+    data = load_player(name)
+    if data is None:
+        raise PlayerNotFoundError(f"Player not found: {name}")
+    return _compute_best_times(data["matches"])
 
 
 def get_stats(name):
@@ -317,18 +321,12 @@ def get_stats(name):
     if data is None:
         raise PlayerNotFoundError(f"Player not found: {name}")
     wins = [m for m in data["matches"] if m["result"] == "win"]
-    best: dict[tuple[str, str], float] = {}
-    for m in wins:
-        key = (m["boss"], m["difficulty"])
-        dur = m["duration_seconds"]
-        if key not in best or dur < best[key]:
-            best[key] = dur
     total = len(data["matches"])
     return {
         "matches": total,
         "wins": len(wins),
         "losses": total - len(wins),
-        "best_times": best,
+        "best_times": _compute_best_times(wins),
         "coins": data.get("coins", 0),
         "owned_items": list(data.get("owned_items", [])),
         "inventory": dict(data.get("inventory", {})),

@@ -288,7 +288,7 @@ def make_projectile(fighter, owner, skill):
     w, h = hitbox_size(fighter)
     m = size_mult(fighter)
     foot_y = fighter.y + h
-    y = foot_y - cfg["y_above_foot"]
+    y = foot_y - cfg["y_above_foot"] * m
     cx = center_x(fighter)
     spawn_offset = cfg["spawn_offset"] * m
     if fighter.facing == config.FACING_RIGHT:

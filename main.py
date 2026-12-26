@@ -147,7 +147,7 @@ def main():
             coins = stats["coins"]
             owned_items = stats["owned_items"]
             inventory = stats["inventory"]
-            best_times = save_data.get_best_times(current_player)
+            best_times = stats["best_times"]
         except save_data.SaveError:
             pass
 
@@ -255,14 +255,8 @@ def main():
         stage_index = i
         boss_name = config.STAGES[i]["boss"]
         menu_index = unlocked_count(boss_name) - 1   # 游標預設停在最新解鎖的難度
-        state_preview_reset()
         screen = SCREEN_DIFFICULTY
         sfx.play_sfx("menu_confirm")
-
-    def state_preview_reset():
-        """選單背景顯示這一關的 Boss。"""
-        nonlocal state
-        state = step.new_game(difficulty=ORDER[menu_index], boss=boss_name, owned_items=owned_items)
 
     def back_to_difficulty_menu():
         nonlocal screen, in_tutorial, menu_index
