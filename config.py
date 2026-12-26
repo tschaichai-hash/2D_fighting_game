@@ -137,7 +137,7 @@ CHARACTERS: dict[str, dict[str, Any]] = {
     "demon": {
         "display_name": "Demon",
         "dir": "assets/characters",
-        "frame_size": 100, "scale": 8, "anchor": (53, 59),
+        "frame_size": 100, "scale": 8, "anchor": (5, 59),
         "hitbox": (120, 150),
         "max_health": 300, "uses_energy": False, "max_energy": 0,   # 血量實際值由難度決定
         "move_speed": 5,                                            # 比 Blood Monster（4）快；實際速度 = move_speed x 難度 speed_pct

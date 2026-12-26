@@ -17,8 +17,10 @@ SCREEN_BATTLE = "battle"
 
 def main():
     pygame.init()
-    pygame.display.set_caption("Final Project - Boss Rush")
+    pygame.display.set_caption("Boss Rush")
     window = pygame.display.set_mode((config.INTERNAL_WIDTH, config.INTERNAL_HEIGHT))
+    icon = pygame.image.load("assets/icon/icon.png").convert_alpha()
+    pygame.display.set_icon(icon)
     canvas = pygame.Surface((config.INTERNAL_WIDTH, config.INTERNAL_HEIGHT))
     clock = pygame.time.Clock()
 
