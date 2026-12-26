@@ -257,11 +257,21 @@ def load_shop_item_icons():
     return icons
 
 
-def load_settings_icon(size=(44, 44)):
-    """載入主畫面右上角設定齒輪圖示，失敗回傳 None。"""
-    path = os.path.join(BASE_DIR, config.SETTINGS_ICON_FILE)
+def _load_ui_icon(rel_path, size=(44, 44)):
+    """載入 UI 圖示並縮放至指定大小，失敗回傳 None。"""
+    path = os.path.join(BASE_DIR, rel_path)
     try:
         raw = pygame.image.load(path).convert_alpha()
     except (pygame.error, FileNotFoundError):
         return None
     return pygame.transform.smoothscale(raw, size)
+
+
+def load_settings_icon(size=(44, 44)):
+    """載入主畫面右上角設定齒輪圖示，失敗回傳 None。"""
+    return _load_ui_icon(config.SETTINGS_ICON_FILE, size)
+
+
+def load_inventory_icon(size=(44, 44)):
+    """載入主畫面右上角背包圖示，失敗回傳 None。"""
+    return _load_ui_icon(config.INVENTORY_ICON_FILE, size)

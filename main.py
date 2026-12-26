@@ -14,6 +14,7 @@ SCREEN_PLAYER = "player"
 SCREEN_STAGE = "stage"
 SCREEN_DIFFICULTY = "difficulty"
 SCREEN_SHOP = "shop"
+SCREEN_INVENTORY = "inventory"
 SCREEN_SETTINGS = "settings"
 SCREEN_BATTLE = "battle"
 
@@ -23,9 +24,8 @@ def main():
     user_settings = settings.load_settings()
 
     def apply_display(cfg):
-        rw, rh = config.RESOLUTIONS[cfg["resolution_index"]]
         flags = pygame.FULLSCREEN if cfg["fullscreen"] else 0
-        return pygame.display.set_mode((rw, rh), flags)
+        return pygame.display.set_mode((config.WINDOW_WIDTH, config.WINDOW_HEIGHT), flags)
 
     window = apply_display(user_settings)
     icon = pygame.image.load(assets.resource_path("assets", "icon", "icon.png"))
@@ -60,6 +60,7 @@ def main():
     shop_panel = assets.load_shop_panel()
     shop_icons = assets.load_shop_item_icons()
     settings_icon = assets.load_settings_icon((44, 44))
+    inventory_icon = assets.load_inventory_icon((44, 44))
     sfx = audio.AudioManager()
     sfx.set_bgm_volume(user_settings["bgm_volume"])
     sfx.set_sfx_volume(user_settings["sfx_volume"])
@@ -106,6 +107,10 @@ def main():
     coins = 0
     owned_items: list[str] = []
     inventory: dict[str, int] = {}
+    equipped: dict[str, str | None] = {"potion": None, "gear": None}
+    inventory_feedback = ""
+    show_gear_info = False
+    battle_potion_used = False
     best_times: dict[tuple[str, str], float] = {}
     player_input_text = ""
     player_error = ""
@@ -126,18 +131,17 @@ def main():
     match_saved = False
     match_summary = None
 
-    show_hitbox = True                           # 按 F1 開關
-    show_ground_line = config.SHOW_GROUND_LINE   # 按 F2 開關
     last_input = 0                               # 只在除錯輸出用
     running = True
 
     # ------------------------------------------------------------ 存檔 / 進度
     def refresh_player():
-        nonlocal wins, losses, coins, owned_items, inventory, best_times
+        nonlocal wins, losses, coins, owned_items, inventory, equipped, best_times
         wins = losses = None
         coins = 0
         owned_items = []
         inventory = {}
+        equipped = {"potion": None, "gear": None}
         best_times = {}
         if current_player is None:
             return
@@ -147,9 +151,33 @@ def main():
             coins = stats["coins"]
             owned_items = stats["owned_items"]
             inventory = stats["inventory"]
+            equipped = stats["equipped"]
             best_times = stats["best_times"]
         except save_data.SaveError:
             pass
+
+    def open_inventory():
+        nonlocal screen, inventory_feedback
+        screen = SCREEN_INVENTORY
+        inventory_feedback = ""
+        sfx.play_sfx("menu_confirm")
+
+    def toggle_equip(slot, item_id):
+        nonlocal equipped, inventory_feedback
+        if current_player is None:
+            return
+        new_id = None if equipped.get(slot) == item_id else item_id
+        try:
+            equipped = save_data.set_equipped(current_player, slot, new_id)
+            if new_id is None:
+                inventory_feedback = f"Unequipped {slot}."
+            else:
+                item_name = next((x["name"] for x in config.SHOP_ITEMS if x["id"] == new_id), new_id)
+                inventory_feedback = f"Equipped {item_name}!"
+            sfx.play_sfx("menu_confirm")
+        except save_data.SaveError as e:
+            inventory_feedback = str(e)
+            sfx.play_sfx("menu_move")
 
     def open_shop():
         nonlocal screen, shop_quote, shop_quote_changed_at, shop_selected_index, shop_scroll_y
@@ -190,12 +218,12 @@ def main():
             sfx.play_sfx("menu_move")
 
     def try_use_potion(potion_id):
-        nonlocal state, inventory
-        if in_tutorial or countdown_frames > 0:
+        nonlocal state, inventory, equipped, battle_potion_used
+        if in_tutorial or countdown_frames > 0 or battle_potion_used:
             return
         if any(f.action == "death" for f in state.fighters):
             return
-        if inventory.get(potion_id, 0) <= 0:
+        if not potion_id or inventory.get(potion_id, 0) <= 0:
             sfx.play_sfx("menu_move")
             return
         new_state, used = step.use_potion(state, 1 - state.ai_index, potion_id)
@@ -203,9 +231,10 @@ def main():
             sfx.play_sfx("menu_move")
             return
         state = new_state
+        battle_potion_used = True
         if current_player is not None:
             try:
-                inventory = save_data.consume_item(current_player, potion_id)
+                inventory, equipped = save_data.consume_item(current_player, potion_id)
             except save_data.SaveError:
                 pass
         sfx.play_sfx("potion")
@@ -269,15 +298,18 @@ def main():
     # ------------------------------------------------------------ 戰鬥
     def start_match(diff_key, force_tutorial=False):
         nonlocal difficulty, state, countdown_frames, tutorial_seen, in_tutorial, tutorial_step, tutorial_action_done
-        nonlocal screen, battle_frames, match_saved, match_summary
+        nonlocal screen, battle_frames, match_saved, match_summary, show_gear_info, battle_potion_used
         if ORDER.index(diff_key) >= unlocked_count(boss_name):   # 還沒解鎖
             return
         difficulty = diff_key
-        state = step.new_game(difficulty=difficulty, boss=boss_name, owned_items=owned_items)
+        eq_gear = [equipped["gear"]] if equipped.get("gear") else ()
+        state = step.new_game(difficulty=difficulty, boss=boss_name, owned_items=eq_gear)
         screen = SCREEN_BATTLE
         battle_frames = 0
         match_saved = False
         match_summary = None
+        show_gear_info = False
+        battle_potion_used = False
         sfx.play_bgm("battle")
         if force_tutorial or not tutorial_seen:
             tutorial_seen = True
@@ -290,12 +322,15 @@ def main():
             countdown_frames = config.COUNTDOWN_SECONDS * config.FPS
 
     def finish_tutorial():
-        nonlocal state, in_tutorial, countdown_frames, battle_frames, match_saved, match_summary
+        nonlocal state, in_tutorial, countdown_frames, battle_frames, match_saved, match_summary, show_gear_info, battle_potion_used
         in_tutorial = False
-        state = step.new_game(difficulty=difficulty, boss=boss_name, owned_items=owned_items)
+        eq_gear = [equipped["gear"]] if equipped.get("gear") else ()
+        state = step.new_game(difficulty=difficulty, boss=boss_name, owned_items=eq_gear)
         battle_frames = 0
         match_saved = False
         match_summary = None
+        show_gear_info = False
+        battle_potion_used = False
         countdown_frames = config.COUNTDOWN_SECONDS * config.FPS
 
     def advance_tutorial():
@@ -358,10 +393,6 @@ def main():
             mpos = to_canvas(event.pos) if hasattr(event, "pos") else (0, 0)
             if event.type == pygame.QUIT:
                 running = False
-            elif event.type == pygame.KEYDOWN and event.key == pygame.K_F1:
-                show_hitbox = not show_hitbox
-            elif event.type == pygame.KEYDOWN and event.key == pygame.K_F2:
-                show_ground_line = not show_ground_line
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_F3:
                 user_settings["muted"] = sfx.toggle_mute()
                 if screen == SCREEN_SETTINGS:
@@ -405,6 +436,8 @@ def main():
                         running = False
                     elif event.key == pygame.K_p:
                         open_player_menu()
+                    elif event.key == pygame.K_i:
+                        open_inventory()
                     elif event.key in (pygame.K_LEFT, pygame.K_a):
                         stage_cursor = (stage_cursor - 1) % len(config.STAGES)
                         sfx.play_sfx("menu_move")
@@ -421,6 +454,8 @@ def main():
                 elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                     if render.get_player_bar_rect().collidepoint(mpos):
                         open_player_menu()
+                    elif render.get_inventory_icon_rect().collidepoint(mpos):
+                        open_inventory()
                     elif render.get_settings_icon_rect().collidepoint(mpos):
                         settings_draft = copy.deepcopy(user_settings)
                         rebinding_action = None
@@ -435,6 +470,38 @@ def main():
                                 stage_cursor = i
                                 enter_stage(i)
                                 break
+
+            # ---- 背包畫面
+            elif screen == SCREEN_INVENTORY:
+                irects = render.get_inventory_rects(inventory, owned_items)
+                if event.type == pygame.KEYDOWN:
+                    if event.key in (pygame.K_ESCAPE, pygame.K_BACKSPACE, pygame.K_i):
+                        screen = SCREEN_STAGE
+                        sfx.play_sfx("menu_move")
+                    elif event.key == pygame.K_p:
+                        open_player_menu()
+                elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    if render.get_player_bar_rect().collidepoint(mpos):
+                        open_player_menu()
+                    elif irects["close"].collidepoint(mpos):
+                        screen = SCREEN_STAGE
+                        sfx.play_sfx("menu_move")
+                    elif irects["slot_potion"].collidepoint(mpos) and equipped.get("potion"):
+                        toggle_equip("potion", equipped["potion"])
+                    elif irects["slot_gear"].collidepoint(mpos) and equipped.get("gear"):
+                        toggle_equip("gear", equipped["gear"])
+                    else:
+                        handled = False
+                        for pid, rect in irects["potions"]:
+                            if rect.collidepoint(mpos):
+                                toggle_equip("potion", pid)
+                                handled = True
+                                break
+                        if not handled:
+                            for gid, rect in irects["gears"]:
+                                if rect.collidepoint(mpos):
+                                    toggle_equip("gear", gid)
+                                    break
 
             # ---- 設定畫面
             elif screen == SCREEN_SETTINGS:
@@ -481,17 +548,14 @@ def main():
                         settings_draft["muted"] = not settings_draft["muted"]
                         sfx.set_muted(settings_draft["muted"])
                         sfx.play_sfx("menu_move")
-                    elif srects["res_prev"].collidepoint(mpos):
-                        settings_draft["resolution_index"] = (settings_draft["resolution_index"] - 1) % len(config.RESOLUTIONS)
-                        sfx.play_sfx("menu_move")
-                    elif srects["res_next"].collidepoint(mpos):
-                        settings_draft["resolution_index"] = (settings_draft["resolution_index"] + 1) % len(config.RESOLUTIONS)
-                        sfx.play_sfx("menu_move")
                     elif srects["windowed"].collidepoint(mpos):
                         settings_draft["fullscreen"] = False
                         sfx.play_sfx("menu_move")
                     elif srects["fullscreen"].collidepoint(mpos):
                         settings_draft["fullscreen"] = True
+                        sfx.play_sfx("menu_move")
+                    elif srects["hitbox_box"].collidepoint(mpos):
+                        settings_draft["show_hitbox"] = not settings_draft.get("show_hitbox", False)
                         sfx.play_sfx("menu_move")
                     elif srects["default"].collidepoint(mpos):
                         settings_draft = settings.default_settings()
@@ -531,6 +595,8 @@ def main():
                         sfx.play_sfx("menu_move")
                     elif event.key == pygame.K_p:
                         open_player_menu()
+                    elif event.key == pygame.K_i:
+                        open_inventory()
                     elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
                         buy_selected_item()
                 elif event.type == pygame.MOUSEWHEEL:
@@ -560,6 +626,8 @@ def main():
                         sfx.play_sfx("menu_move")
                     elif event.key == pygame.K_p:
                         open_player_menu()
+                    elif event.key == pygame.K_i:
+                        open_inventory()
                     elif event.key in (pygame.K_UP, pygame.K_w):
                         menu_index = (menu_index - 1) % len(ORDER)
                         sfx.play_sfx("menu_move")
@@ -600,10 +668,11 @@ def main():
                         finish_tutorial()
                     elif not in_tutorial and event.key == pygame.K_r:
                         start_match(difficulty)
-                    elif event.key in tuple(user_settings["controls"].get(f"potion{idx + 1}") for idx in range(len(config.SHOP_POTION_ORDER))):
-                        potion_keys = [user_settings["controls"].get(f"potion{idx + 1}") for idx in range(len(config.SHOP_POTION_ORDER))]
-                        potion_idx = potion_keys.index(event.key)
-                        try_use_potion(config.SHOP_POTION_ORDER[potion_idx])
+                    elif event.key == user_settings["controls"].get("use_potion"):
+                        try_use_potion(equipped.get("potion"))
+                    elif event.key == user_settings["controls"].get("gear_info"):
+                        show_gear_info = not show_gear_info
+                        sfx.play_sfx("menu_move")
                 elif in_tutorial and event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                     if render.get_tutorial_next_rect().collidepoint(mpos):
                         advance_tutorial()
@@ -657,31 +726,30 @@ def main():
         if screen == SCREEN_BATTLE:
             bg_file = config.STAGES[stage_index].get("bg", config.BACKGROUND_FILE)
             render.draw_background(canvas, stage_backgrounds.get(bg_file, menu_background))
-            if show_ground_line:
-                pygame.draw.line(
-                    canvas,
-                    config.GROUND_COLOR,
-                    (0, config.GROUND_Y),
-                    (config.INTERNAL_WIDTH, config.GROUND_Y),
-                    2,
-                )
             for fighter in state.fighters:
                 render.draw_fighter(canvas, get_sprites(fighter.character), fighter, state.frame)
                 render.draw_shield(canvas, shield_frames, fighter)
             for proj in state.projectiles:
                 render.draw_projectile(canvas, state.fighters, proj, state.frame)
 
-            if show_hitbox:
+            if user_settings.get("show_hitbox", False):
                 for fighter in state.fighters:
                     render.draw_hitbox(canvas, fighter)
                     render.draw_attack_hitbox(canvas, fighter)
                 for proj in state.projectiles:
                     render.draw_projectile_hitbox(canvas, state.fighters, proj)
+            loadout_keys = (
+                keyboard.key_display_name(user_settings["controls"]["use_potion"]),
+                keyboard.key_display_name(user_settings["controls"]["gear_info"]),
+            )
             render.draw_hud(canvas, font, state, keyboard.SKILL_LABELS,
-                            shop_icons=shop_icons, inventory=inventory)
+                            shop_icons=shop_icons, inventory=inventory,
+                            equipped=equipped, show_gear_info=show_gear_info,
+                            loadout_keys=loadout_keys, potion_used=battle_potion_used)
             render.draw_ko(canvas, font_big, font, state, match_summary)
             if in_tutorial:
-                render.draw_tutorial(canvas, font_menu_option, font, tutorial_step, tutorial_action_done)
+                render.draw_tutorial(canvas, font_menu_option, font, tutorial_step, tutorial_action_done,
+                                     controls=user_settings["controls"])
             elif countdown_frames > 0:
                 render.draw_countdown(canvas, font_countdown, countdown_frames)
         else:
@@ -712,7 +780,22 @@ def main():
                     boss_previews,
                     coins=coins,
                     settings_icon=settings_icon,
+                    inventory_icon=inventory_icon,
                     mouse_pos=to_canvas(pygame.mouse.get_pos()),
+                )
+            elif screen == SCREEN_INVENTORY:
+                render.draw_inventory_menu(
+                    canvas,
+                    font_menu_option,
+                    font,
+                    current_player,
+                    coins,
+                    shop_icons,
+                    inventory,
+                    owned_items,
+                    equipped,
+                    mouse_pos=to_canvas(pygame.mouse.get_pos()),
+                    feedback=inventory_feedback,
                 )
             elif screen == SCREEN_SETTINGS:
                 render.draw_settings_menu(

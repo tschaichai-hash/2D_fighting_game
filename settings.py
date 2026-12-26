@@ -7,16 +7,14 @@ import config
 SETTINGS_FILE = Path(__file__).resolve().parent / "settings.json"
 
 CONTROL_ACTIONS: tuple[tuple[str, str, int], ...] = (
-    ("left",    "Move Left",   pygame.K_a),
-    ("right",   "Move Right",  pygame.K_d),
-    ("jump",    "Jump",        pygame.K_SPACE),
-    ("attack",  "Basic Swing", pygame.K_1),
-    ("skill1",  "Slash Skill", pygame.K_2),
-    ("skill2",  "Arrow Skill", pygame.K_3),
-    ("potion1", "Red Potion",  pygame.K_4),
-    ("potion2", "Blue Potion", pygame.K_5),
-    ("potion3", "Green Potion",pygame.K_6),
-    ("potion4", "Purple Pot.", pygame.K_7),
+    ("left",       "Move Left",   pygame.K_a),
+    ("right",      "Move Right",  pygame.K_d),
+    ("jump",       "Jump",        pygame.K_SPACE),
+    ("attack",     "Basic Swing", pygame.K_1),
+    ("skill1",     "Slash Skill", pygame.K_2),
+    ("skill2",     "Arrow Skill", pygame.K_3),
+    ("use_potion", "Use Potion",  pygame.K_4),
+    ("gear_info",  "Gear Info",   pygame.K_5),
 )
 
 
@@ -25,8 +23,8 @@ def default_settings() -> dict:
         "bgm_volume": round(config.BGM_VOLUME, 2),
         "sfx_volume": round(config.SFX_VOLUME, 2),
         "muted": False,
-        "resolution_index": config.DEFAULT_RESOLUTION_INDEX,
         "fullscreen": False,
+        "show_hitbox": False,
         "controls": {action: key for action, _, key in CONTROL_ACTIONS},
     }
 
@@ -48,12 +46,11 @@ def load_settings() -> dict:
     if isinstance(raw.get("muted"), bool):
         cfg["muted"] = raw["muted"]
 
-    res_idx = raw.get("resolution_index")
-    if isinstance(res_idx, int) and not isinstance(res_idx, bool) and 0 <= res_idx < len(config.RESOLUTIONS):
-        cfg["resolution_index"] = res_idx
-
     if isinstance(raw.get("fullscreen"), bool):
         cfg["fullscreen"] = raw["fullscreen"]
+
+    if isinstance(raw.get("show_hitbox"), bool):
+        cfg["show_hitbox"] = raw["show_hitbox"]
 
     raw_ctrl = raw.get("controls")
     if isinstance(raw_ctrl, dict):
