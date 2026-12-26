@@ -23,11 +23,60 @@ def main():
     pygame.display.set_caption("Boss Rush")
     user_settings = settings.load_settings()
 
-    def apply_display(cfg):
-        flags = pygame.FULLSCREEN if cfg["fullscreen"] else 0
-        return pygame.display.set_mode((config.WINDOW_WIDTH, config.WINDOW_HEIGHT), flags)
+    def _check_window_bounds(rw, rh, fullscreen):
+        """檢查視窗尺寸與位置是否超過使用者螢幕或標題列跑到螢幕外，回傳 True 代表合法。"""
+        desktop_sizes = pygame.display.get_desktop_sizes()
+        if not desktop_sizes:
+            return True
+        dw, dh = desktop_sizes[0]
+        if rw > dw or rh > dh:
+            return False
+        if fullscreen:
+            return True
+        try:
+            from pygame._sdl2.video import Window
+            win = Window.from_display_module()
+            wx, wy = win.position
+            # 視窗標題列跑到螢幕上方外、或左右／下方超出螢幕範圍導致無法拖曳
+            if wy < 0 or wx < 0 or wx + rw > dw or wy + rh > dh:
+                return False
+        except Exception:
+            pass
+        return True
 
-    window = apply_display(user_settings)
+    def apply_display(cfg):
+        """套用解析度與視窗模式；若超過螢幕尺寸或跑到螢幕外，強制還原預設解析度並回傳 (window, error_msg)。"""
+        res_idx = cfg.get("resolution_index", config.DEFAULT_RESOLUTION_INDEX)
+        rw, rh = config.RESOLUTIONS[res_idx]
+        fullscreen = bool(cfg.get("fullscreen", False))
+        flags = pygame.FULLSCREEN if fullscreen else 0
+
+        desktop_sizes = pygame.display.get_desktop_sizes()
+        if desktop_sizes and (rw > desktop_sizes[0][0] or rh > desktop_sizes[0][1]):
+            cfg["resolution_index"] = config.DEFAULT_RESOLUTION_INDEX
+            dw, dh = config.RESOLUTIONS[config.DEFAULT_RESOLUTION_INDEX]
+            win_surf = pygame.display.set_mode((dw, dh), flags)
+            return win_surf, "Screen Error: Resolution exceeds screen size! Reverted to default."
+
+        try:
+            win_surf = pygame.display.set_mode((rw, rh), flags)
+        except pygame.error:
+            cfg["resolution_index"] = config.DEFAULT_RESOLUTION_INDEX
+            dw, dh = config.RESOLUTIONS[config.DEFAULT_RESOLUTION_INDEX]
+            win_surf = pygame.display.set_mode((dw, dh), flags)
+            return win_surf, "Screen Error: Failed to apply resolution! Reverted to default."
+
+        if not _check_window_bounds(rw, rh, fullscreen):
+            cfg["resolution_index"] = config.DEFAULT_RESOLUTION_INDEX
+            dw, dh = config.RESOLUTIONS[config.DEFAULT_RESOLUTION_INDEX]
+            win_surf = pygame.display.set_mode((dw, dh), flags)
+            return win_surf, "Screen Error: Window went off-screen! Reverted to default."
+
+        return win_surf, ""
+
+    window, startup_screen_err = apply_display(user_settings)
+    if startup_screen_err:
+        settings.save_settings(user_settings)
     icon = pygame.image.load(assets.resource_path("assets", "icon", "icon.png"))
     pygame.display.set_icon(icon)
     canvas = pygame.Surface((config.INTERNAL_WIDTH, config.INTERNAL_HEIGHT))
@@ -69,7 +118,8 @@ def main():
     keyboard.apply_controls(user_settings["controls"])
     settings_draft = copy.deepcopy(user_settings)
     rebinding_action = None
-    settings_notice = ""
+    settings_notice = startup_screen_err
+    settings_notice_ok = not bool(startup_screen_err)
     font = pygame.font.Font(None, 22)
     font_menu_option = pygame.font.Font(None, 28)
     font_menu_title = pygame.font.Font(None, 46)
@@ -460,6 +510,7 @@ def main():
                         settings_draft = copy.deepcopy(user_settings)
                         rebinding_action = None
                         settings_notice = ""
+                        settings_notice_ok = True
                         screen = SCREEN_SETTINGS
                         sfx.play_sfx("menu_confirm")
                     elif render.get_shop_hut_rect().collidepoint(mpos):
@@ -548,6 +599,12 @@ def main():
                         settings_draft["muted"] = not settings_draft["muted"]
                         sfx.set_muted(settings_draft["muted"])
                         sfx.play_sfx("menu_move")
+                    elif srects["res_prev"].collidepoint(mpos):
+                        settings_draft["resolution_index"] = (settings_draft["resolution_index"] - 1) % len(config.RESOLUTIONS)
+                        sfx.play_sfx("menu_move")
+                    elif srects["res_next"].collidepoint(mpos):
+                        settings_draft["resolution_index"] = (settings_draft["resolution_index"] + 1) % len(config.RESOLUTIONS)
+                        sfx.play_sfx("menu_move")
                     elif srects["windowed"].collidepoint(mpos):
                         settings_draft["fullscreen"] = False
                         sfx.play_sfx("menu_move")
@@ -563,17 +620,25 @@ def main():
                         sfx.set_sfx_volume(settings_draft["sfx_volume"])
                         sfx.set_muted(settings_draft["muted"])
                         settings_notice = "Reset to defaults (click APPLY to save)"
+                        settings_notice_ok = True
                         sfx.play_sfx("menu_move")
                     elif srects["apply"].collidepoint(mpos):
                         user_settings = copy.deepcopy(settings_draft)
-                        window = apply_display(user_settings)
+                        window, screen_err = apply_display(user_settings)
+                        if screen_err:
+                            settings_draft["resolution_index"] = user_settings["resolution_index"]
+                            settings_notice = screen_err
+                            settings_notice_ok = False
+                            sfx.play_sfx("menu_move")
+                        else:
+                            settings_notice = "Settings applied & saved!"
+                            settings_notice_ok = True
+                            sfx.play_sfx("menu_confirm")
                         sfx.set_bgm_volume(user_settings["bgm_volume"])
                         sfx.set_sfx_volume(user_settings["sfx_volume"])
                         sfx.set_muted(user_settings["muted"])
                         keyboard.apply_controls(user_settings["controls"])
                         settings.save_settings(user_settings)
-                        settings_notice = "Settings applied & saved!"
-                        sfx.play_sfx("menu_confirm")
                     elif srects["close"].collidepoint(mpos):
                         sfx.set_bgm_volume(user_settings["bgm_volume"])
                         sfx.set_sfx_volume(user_settings["sfx_volume"])
@@ -806,6 +871,7 @@ def main():
                     settings_draft,
                     rebinding_action=rebinding_action,
                     notice=settings_notice,
+                    notice_ok=settings_notice_ok,
                 )
             elif screen == SCREEN_SHOP:
                 active_fb = shop_feedback if pygame.time.get_ticks() < shop_feedback_until else ""

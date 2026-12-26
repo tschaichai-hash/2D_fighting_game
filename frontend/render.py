@@ -1301,9 +1301,11 @@ def get_settings_rects():
         "bgm_bar": pygame.Rect(panel.x + 178, panel.y + 78, 260, 18),
         "sfx_bar": pygame.Rect(panel.x + 178, panel.y + 106, 260, 18),
         "mute_box": pygame.Rect(panel.x + 178, panel.y + 133, 22, 22),
-        "windowed": pygame.Rect(panel.x + 178, panel.y + 194, 106, 26),
-        "fullscreen": pygame.Rect(panel.x + 294, panel.y + 194, 116, 26),
-        "hitbox_box": pygame.Rect(panel.x + 566, panel.y + 196, 22, 22),
+        "res_prev": pygame.Rect(panel.x + 178, panel.y + 182, 30, 26),
+        "res_next": pygame.Rect(panel.x + 372, panel.y + 182, 30, 26),
+        "windowed": pygame.Rect(panel.x + 178, panel.y + 214, 106, 26),
+        "fullscreen": pygame.Rect(panel.x + 294, panel.y + 214, 116, 26),
+        "hitbox_box": pygame.Rect(panel.x + 566, panel.y + 216, 22, 22),
         "controls": controls,
         "default": pygame.Rect(panel.x + 28, panel.bottom - 40, 112, 28),
         "apply": pygame.Rect(panel.right - 252, panel.bottom - 40, 104, 28),
@@ -1337,7 +1339,7 @@ def _draw_section_header(canvas, font_small, x, y, width, title):
     pygame.draw.line(canvas, (70, 86, 112), (lx, y + 8), (x + width, y + 8), 1)
 
 
-def draw_settings_menu(canvas, font_title, font_option, font_small, draft, rebinding_action=None, notice=""):
+def draw_settings_menu(canvas, font_title, font_option, font_small, draft, rebinding_action=None, notice="", notice_ok=True):
     """繪製 RPG 風格設定面板：音量、解析度、螢幕模式、自訂按鍵。"""
     _dim_overlay(canvas, 165)
     rects = get_settings_rects()
@@ -1378,6 +1380,21 @@ def draw_settings_menu(canvas, font_title, font_option, font_small, draft, rebin
 
     # 2. DISPLAY
     _draw_section_header(canvas, font_small, panel.x + 28, panel.y + 162, panel.w - 56, "DISPLAY")
+    res_prev, res_next = rects["res_prev"], rects["res_next"]
+    canvas.blit(font_small.render("RESOLUTION", True, (220, 228, 240)), (panel.x + 42, res_prev.y + 6))
+    for r, sym in ((res_prev, "<"), (res_next, ">")):
+        pygame.draw.rect(canvas, (46, 58, 78), r, border_radius=5)
+        pygame.draw.rect(canvas, (120, 135, 160), r, 1, border_radius=5)
+        s = font_small.render(sym, True, (235, 240, 250))
+        canvas.blit(s, s.get_rect(center=r.center))
+
+    res_box = pygame.Rect(res_prev.right + 6, res_prev.y, res_next.left - res_prev.right - 12, res_prev.h)
+    pygame.draw.rect(canvas, (20, 28, 40), res_box, border_radius=5)
+    pygame.draw.rect(canvas, (100, 118, 148), res_box, 1, border_radius=5)
+    rw, rh = config.RESOLUTIONS[draft["resolution_index"]]
+    res_surf = font_small.render(f"{rw} x {rh}", True, (240, 245, 255))
+    canvas.blit(res_surf, res_surf.get_rect(center=res_box.center))
+
     canvas.blit(font_small.render("SCREEN MODE", True, (220, 228, 240)), (panel.x + 42, rects["windowed"].y + 6))
     for key, label, active in (("windowed", "WINDOWED", not draft["fullscreen"]),
                                ("fullscreen", "FULLSCREEN", draft["fullscreen"])):
@@ -1411,7 +1428,8 @@ def draw_settings_menu(canvas, font_title, font_option, font_small, draft, rebin
         canvas.blit(key_surf, key_surf.get_rect(center=btn.center))
 
     if notice:
-        n_surf = font_small.render(notice, True, (115, 240, 145))
+        n_col = (115, 240, 145) if notice_ok else (255, 105, 105)
+        n_surf = font_small.render(notice, True, n_col)
         canvas.blit(n_surf, n_surf.get_rect(center=(cx, panel.bottom - 56)))
 
     # 底部按鈕

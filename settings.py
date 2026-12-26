@@ -25,6 +25,7 @@ def default_settings() -> dict:
         "bgm_volume": round(config.BGM_VOLUME, 2),
         "sfx_volume": round(config.SFX_VOLUME, 2),
         "muted": False,
+        "resolution_index": config.DEFAULT_RESOLUTION_INDEX,
         "fullscreen": False,
         "show_hitbox": False,
         "controls": {action: key for action, _, key in CONTROL_ACTIONS},
@@ -47,6 +48,10 @@ def load_settings() -> dict:
 
     if isinstance(raw.get("muted"), bool):
         cfg["muted"] = raw["muted"]
+
+    res_idx = raw.get("resolution_index")
+    if isinstance(res_idx, int) and not isinstance(res_idx, bool) and 0 <= res_idx < len(config.RESOLUTIONS):
+        cfg["resolution_index"] = res_idx
 
     if isinstance(raw.get("fullscreen"), bool):
         cfg["fullscreen"] = raw["fullscreen"]
