@@ -1,5 +1,3 @@
-import os
-import sys
 import copy
 import random
 import pygame
@@ -19,10 +17,6 @@ SCREEN_SHOP = "shop"
 SCREEN_SETTINGS = "settings"
 SCREEN_BATTLE = "battle"
 
-def resource_path(relative_path):
-    base_path = getattr(sys, '_MEIPASS', os.path.abspath("."))
-    return os.path.join(base_path, relative_path)
-
 def main():
     pygame.init()
     pygame.display.set_caption("Boss Rush")
@@ -34,7 +28,7 @@ def main():
         return pygame.display.set_mode((rw, rh), flags)
 
     window = apply_display(user_settings)
-    icon = pygame.image.load(resource_path("assets/icon/icon.png")).convert_alpha()
+    icon = pygame.image.load(assets.resource_path("assets", "icon", "icon.png"))
     pygame.display.set_icon(icon)
     canvas = pygame.Surface((config.INTERNAL_WIDTH, config.INTERNAL_HEIGHT))
     clock = pygame.time.Clock()

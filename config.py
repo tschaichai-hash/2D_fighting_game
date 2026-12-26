@@ -74,8 +74,8 @@ INPUT_SKILL2 = 1 << 8
 CHARACTERS: dict[str, dict[str, Any]] = {
     "soldier": {
         "dir": "assets/characters",
-        "frame_size": 100, "scale": 5, "anchor": (49, 60),
-        "hitbox": (50, 105),
+        "frame_size": 100, "scale": 5, "anchor": (50, 57),
+        "hitbox": (60, 95),
         "max_health": 100, "uses_energy": True, "max_energy": 100,
         "move_speed": 6,
         "can_jump": True, "can_block": True, "super_armor": False,
@@ -108,8 +108,8 @@ CHARACTERS: dict[str, dict[str, Any]] = {
     "boss": {
         "display_name": "Blood Monster",
         "dir": "assets/characters",
-        "frame_size": 100, "scale": 9, "anchor": (52, 57),
-        "hitbox": (160, 135),
+        "frame_size": 100, "scale": 9, "anchor": (51, 57),
+        "hitbox": (180, 135),
         "max_health": 300, "uses_energy": False, "max_energy": 0,   # 血量實際值由難度決定
         "move_speed": 4,                                            # 實際速度 = move_speed x 難度的 speed_pct
         "can_jump": False, "can_block": False, "super_armor": True,
@@ -139,8 +139,8 @@ CHARACTERS: dict[str, dict[str, Any]] = {
     "demon": {
         "display_name": "Demon",
         "dir": "assets/characters",
-        "frame_size": 100, "scale": 8, "anchor": (5, 59),
-        "hitbox": (120, 150),
+        "frame_size": 100, "scale": 8, "anchor": (50, 57),
+        "hitbox": (127, 150),
         "max_health": 300, "uses_energy": False, "max_energy": 0,   # 血量實際值由難度決定
         "move_speed": 5,                                            # 比 Blood Monster（4）快；實際速度 = move_speed x 難度 speed_pct
         "can_jump": False, "can_block": False, "super_armor": True,
@@ -154,6 +154,7 @@ CHARACTERS: dict[str, dict[str, Any]] = {
             "death":   {"file": "Demon_A_Death.png",   "frames": 4, "hold": 10, "loop": False},
         },
         "skill_order": ("attack1", "attack2"),
+        
         "skills": {
             # 突刺斬：第 4~6 格刀光往前伸（圖上刀光最遠到身體中心右邊約 24 像素 x 8 倍），揮擊速度比月牙斬快
             "attack1": {"input": INPUT_SKILL1, "type": "melee", "cooldown": 2, "cost": 0,
@@ -170,8 +171,8 @@ CHARACTERS: dict[str, dict[str, Any]] = {
     "skeleton": {
         "display_name": "Skeleton Knight",
         "dir": "assets/characters",
-        "frame_size": 150, "scale": 4, "anchor": (76, 101),
-        "hitbox": (100, 165),
+        "frame_size": 150, "scale": 4, "anchor": (72, 101),
+        "hitbox": (144, 205),
         "max_health": 300, "uses_energy": False, "max_energy": 0,   # 血量實際值由難度決定
         "move_speed": 6,                                            # 速度最快，適合第三關
         "can_jump": False, "can_block": False, "super_armor": True,

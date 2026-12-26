@@ -4,10 +4,13 @@
 import os
 import pygame
 import config
+import sys
 
 # 專案根目錄（frontend/ 的上一層），這樣不管你在哪個資料夾執行都找得到素材
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BASE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+def resource_path(*parts):
+    return os.path.join(BASE_DIR, *parts)
 
 def _get_char_config(char_key="soldier"):
     """取得指定角色的設定字典。"""
