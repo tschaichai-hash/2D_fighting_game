@@ -3,6 +3,8 @@ from typing import Any
 # ===== 畫面 =====
 INTERNAL_WIDTH = 960
 INTERNAL_HEIGHT = 540
+RESOLUTIONS = ((1280, 720), (1600, 900), (1920, 1080))
+DEFAULT_RESOLUTION_INDEX = 0
 FPS = 60
 GROUND_Y = 440
 COUNTDOWN_SECONDS = 3            # 開戰前倒數秒數（3, 2, 1）
@@ -254,6 +256,7 @@ SHOP_BACKGROUND_FILE = "bg_shop.jpg"
 SHOP_MERCHANT_FILE = "assets/ui/shop_merchant.png"
 SHOP_SIGN_FILE = "assets/ui/shop_sign.png"
 SHOP_PANEL_FILE = "assets/ui/shop_panel.png"
+SETTINGS_ICON_FILE = "assets/ui/icon_settings.png"
 SHOW_GROUND_LINE = True                  # 白色地板線（除錯用）。遊戲中按 F2 也能開關
 
 # ===== 音效與音樂 =====

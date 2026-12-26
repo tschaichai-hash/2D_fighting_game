@@ -246,3 +246,13 @@ def load_shop_item_icons():
             continue
         icons[item["id"]] = raw
     return icons
+
+
+def load_settings_icon(size=(44, 44)):
+    """載入主畫面右上角設定齒輪圖示，失敗回傳 None。"""
+    path = os.path.join(BASE_DIR, config.SETTINGS_ICON_FILE)
+    try:
+        raw = pygame.image.load(path).convert_alpha()
+    except (pygame.error, FileNotFoundError):
+        return None
+    return pygame.transform.smoothscale(raw, size)

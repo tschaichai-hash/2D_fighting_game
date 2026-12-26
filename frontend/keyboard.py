@@ -31,6 +31,39 @@ KEY_MAP_P2 = {
 SKILL_LABELS = (("1:swing", "2:slash", "3:arrow"), (",", ".", "/"))
 
 
+def key_display_name(key_code: int) -> str:
+    """回傳易讀的按鍵名稱（供設定畫面與 HUD 顯示）。"""
+    name = pygame.key.name(key_code)
+    if name == "space":
+        return "Space"
+    if len(name) == 1:
+        return name.upper()
+    return name.replace("_", " ").title()
+
+
+def apply_controls(controls: dict[str, int]) -> None:
+    """依玩家設定更新 P1 的按鍵對照與 HUD 技能標籤。"""
+    global SKILL_LABELS
+    mapping = (
+        ("left",   config.INPUT_LEFT),
+        ("right",  config.INPUT_RIGHT),
+        ("jump",   config.INPUT_UP),
+        ("attack", config.INPUT_ATTACK),
+        ("skill1", config.INPUT_SKILL1),
+        ("skill2", config.INPUT_SKILL2),
+    )
+    for action, flag in mapping:
+        if action in controls:
+            KEY_MAP_P1[flag] = controls[action]
+
+    p1_labels = (
+        f"{key_display_name(KEY_MAP_P1[config.INPUT_ATTACK])}:swing",
+        f"{key_display_name(KEY_MAP_P1[config.INPUT_SKILL1])}:slash",
+        f"{key_display_name(KEY_MAP_P1[config.INPUT_SKILL2])}:arrow",
+    )
+    SKILL_LABELS = (p1_labels, SKILL_LABELS[1])
+
+
 def read_input(key_map=KEY_MAP_P1):
     """回傳這一幀的輸入整數。每一幀每位玩家只呼叫一次。"""
     pressed = pygame.key.get_pressed()   # 「現在按住」的狀態

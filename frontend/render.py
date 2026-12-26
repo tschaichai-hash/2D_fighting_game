@@ -2,8 +2,10 @@
 import math
 import pygame
 import config
+import settings
 from core import step
 from core.chars import char_of, hitbox_size, size_mult
+from frontend import keyboard
 
 BAR_W = 360
 HP_COLOR = (70, 200, 90)
@@ -389,6 +391,11 @@ def get_shop_hut_rect():
     return pygame.Rect(495, 355, 115, 122)
 
 
+def get_settings_icon_rect():
+    """主畫面右上角設定齒輪圖示的點擊範圍。"""
+    return pygame.Rect(config.INTERNAL_WIDTH - 58, 10, 46, 46)
+
+
 def get_player_option_rects(players):
     """回傳玩家選擇清單中每個玩家按鈕的 (player_name, pygame.Rect)。"""
     cx = config.INTERNAL_WIDTH // 2
@@ -436,7 +443,7 @@ def _boss_display_name(boss_name):
 # ---------------------------------------------------------------- 關卡選擇（大地圖）
 # 三個關卡對應 bg_menu.jpg 上的三個圓形平台：(中心 x, 腳底 y, 面向, 圖片水平微調)
 STAGE_MAP_SPOTS = (
-    (160, 386, "right",  0),   # STAGE 1：左下荒漠石台（Blood Monster）
+    (174, 396, "right",  0),   # STAGE 1：左下荒漠石台（Blood Monster）
     (782, 312, "left",  -10),  # STAGE 2：右下水上木台（Demon，刀刃往左伸，往左微調讓雙腳在台心）
     (482, 188, "left",   8),   # STAGE 3：上方大樹石陣（Skeleton Knight，長劍往右伸，往右微調讓雙腳在台心）
 )
@@ -482,11 +489,26 @@ def _draw_lock(canvas, center, color):
 
 
 def draw_stage_menu(canvas, font_title, font_option, font_small, selected_index, player_name,
-                    wins, losses, best_times, boss_previews, coins=None):
+                    wins, losses, best_times, boss_previews, coins=None,
+                    settings_icon=None, mouse_pos=None):
     """闖關模式的大地圖關卡選擇畫面：將三隻 Boss 放置在背景的三個區塊平台上。"""
     _draw_player_bar(canvas, font_small, player_name, wins, losses, coins=coins)
     cx = config.INTERNAL_WIDTH // 2
     ticks = pygame.time.get_ticks()
+    mpos = mouse_pos if mouse_pos is not None else pygame.mouse.get_pos()
+
+    # 右上角設定齒輪按鈕
+    set_rect = get_settings_icon_rect()
+    set_hover = set_rect.collidepoint(mpos)
+    if settings_icon is not None:
+        canvas.blit(settings_icon, settings_icon.get_rect(center=set_rect.center))
+        if set_hover:
+            pygame.draw.rect(canvas, (255, 235, 130), set_rect, 2, border_radius=6)
+    else:
+        pygame.draw.rect(canvas, (45, 52, 70) if set_hover else (30, 34, 48), set_rect, border_radius=8)
+        pygame.draw.rect(canvas, (255, 225, 100) if set_hover else (130, 140, 165), set_rect, 2, border_radius=8)
+        gear_txt = font_small.render("SET", True, (255, 225, 100))
+        canvas.blit(gear_txt, gear_txt.get_rect(center=set_rect.center))
 
     for i, (stage, rect) in enumerate(zip(config.STAGES, get_stage_card_rects())):
         boss = stage.get("boss")
@@ -559,7 +581,7 @@ def draw_stage_menu(canvas, font_title, font_option, font_small, selected_index,
 
     # 地圖下方 SHOP 小屋的可點擊標籤（滑鼠懸停會高亮）
     hut = get_shop_hut_rect()
-    shop_hovered = hut.collidepoint(pygame.mouse.get_pos())
+    shop_hovered = hut.collidepoint(mpos)
     shop_badge = pygame.Rect(0, 0, 82, 24)
     shop_badge.midbottom = (hut.centerx, hut.bottom - 2)
     badge_surf = pygame.Surface(shop_badge.size, pygame.SRCALPHA)
@@ -1170,3 +1192,157 @@ def draw_shield(canvas, shield_frames, fighter):
     offset_x = (hb_w // 2 + img.get_width() // 2 - 6) * fighter.facing
     rect = img.get_rect(center=(center_x + offset_x, center_y))
     canvas.blit(img, rect)
+
+
+# ---------------------------------------------------------------- 設定介面
+def get_settings_rects():
+    """回傳設定介面所有互動元件的 Rect 字典，供繪圖與滑鼠事件共用。"""
+    cx = config.INTERNAL_WIDTH // 2
+    panel = pygame.Rect(0, 0, 720, 496)
+    panel.center = (cx, config.INTERNAL_HEIGHT // 2 + 12)
+
+    controls = {}
+    for idx, (action, _, _) in enumerate(settings.CONTROL_ACTIONS):
+        col = idx // 5
+        row = idx % 5
+        bx = panel.x + (322 if col == 0 else 652)
+        by = panel.y + 278 + row * 28
+        controls[action] = pygame.Rect(bx - 118, by, 118, 24)
+
+    return {
+        "panel": panel,
+        "bgm_bar": pygame.Rect(panel.x + 178, panel.y + 78, 260, 18),
+        "sfx_bar": pygame.Rect(panel.x + 178, panel.y + 106, 260, 18),
+        "mute_box": pygame.Rect(panel.x + 178, panel.y + 133, 22, 22),
+        "res_prev": pygame.Rect(panel.x + 178, panel.y + 182, 30, 26),
+        "res_next": pygame.Rect(panel.x + 372, panel.y + 182, 30, 26),
+        "windowed": pygame.Rect(panel.x + 178, panel.y + 214, 106, 26),
+        "fullscreen": pygame.Rect(panel.x + 294, panel.y + 214, 116, 26),
+        "controls": controls,
+        "default": pygame.Rect(panel.x + 28, panel.bottom - 40, 112, 28),
+        "apply": pygame.Rect(panel.right - 252, panel.bottom - 40, 104, 28),
+        "close": pygame.Rect(panel.right - 138, panel.bottom - 40, 112, 28),
+    }
+
+
+def _draw_volume_segments(canvas, rect, volume, muted):
+    """繪製 20 格分段式音量條與滑塊。"""
+    segments = 20
+    seg_w = (rect.w - (segments - 1) * 3) // segments
+    filled = round(volume * segments)
+    for i in range(segments):
+        sx = rect.x + i * (seg_w + 3)
+        if i < filled and not muted:
+            col = (95, 205, 130) if i < 14 else (245, 195, 75)
+        else:
+            col = (52, 60, 74)
+        pygame.draw.rect(canvas, col, (sx, rect.y + 2, seg_w, rect.h - 4), border_radius=2)
+    knob_x = rect.x + int(volume * rect.w)
+    knob = pygame.Rect(0, 0, 8, rect.h + 4)
+    knob.center = (max(rect.left + 4, min(rect.right - 4, knob_x)), rect.centery)
+    pygame.draw.rect(canvas, (245, 195, 75), knob, border_radius=2)
+    pygame.draw.rect(canvas, (45, 35, 15), knob, 1, border_radius=2)
+
+
+def _draw_section_header(canvas, font_small, x, y, width, title):
+    surf = font_small.render(title, True, (165, 205, 245))
+    canvas.blit(surf, (x, y))
+    lx = x + surf.get_width() + 10
+    pygame.draw.line(canvas, (70, 86, 112), (lx, y + 8), (x + width, y + 8), 1)
+
+
+def draw_settings_menu(canvas, font_title, font_option, font_small, draft, rebinding_action=None, notice=""):
+    """繪製 RPG 風格設定面板：音量、解析度、螢幕模式、自訂按鍵。"""
+    _dim_overlay(canvas, 165)
+    rects = get_settings_rects()
+    panel = rects["panel"]
+    cx = config.INTERNAL_WIDTH // 2
+
+    # 主面板與金色邊框
+    pygame.draw.rect(canvas, (30, 40, 56), panel, border_radius=10)
+    pygame.draw.rect(canvas, (215, 165, 65), panel, 3, border_radius=10)
+    pygame.draw.rect(canvas, (70, 86, 112), panel.inflate(-10, -10), 1, border_radius=8)
+
+    # 頂端 SETTINGS 標題牌
+    banner = pygame.Rect(0, 0, 220, 38)
+    banner.center = (cx, panel.top)
+    pygame.draw.rect(canvas, (28, 38, 56), banner, border_radius=8)
+    pygame.draw.rect(canvas, (215, 165, 65), banner, 2, border_radius=8)
+    t_surf = font_option.render("SETTINGS", True, (255, 220, 105))
+    canvas.blit(t_surf, t_surf.get_rect(center=banner.center))
+
+    # 1. AUDIO
+    _draw_section_header(canvas, font_small, panel.x + 28, panel.y + 54, panel.w - 56, "AUDIO")
+    for label, bar_key, vol in (("MUSIC (BGM)", "bgm_bar", draft["bgm_volume"]),
+                                ("SOUND (SFX)", "sfx_bar", draft["sfx_volume"])):
+        bar = rects[bar_key]
+        lbl = font_small.render(label, True, (220, 228, 240))
+        canvas.blit(lbl, (panel.x + 42, bar.y + 2))
+        _draw_volume_segments(canvas, bar, vol, draft["muted"])
+        pct = font_small.render(f"{round(vol * 100)}%", True, (220, 228, 240))
+        canvas.blit(pct, (bar.right + 14, bar.y + 2))
+
+    mute_box = rects["mute_box"]
+    canvas.blit(font_small.render("MUTE ALL", True, (220, 228, 240)), (panel.x + 42, mute_box.y + 4))
+    pygame.draw.rect(canvas, (45, 58, 78), mute_box, border_radius=4)
+    pygame.draw.rect(canvas, (215, 165, 65) if draft["muted"] else (120, 135, 160), mute_box, 2, border_radius=4)
+    if draft["muted"]:
+        pygame.draw.line(canvas, (115, 240, 145), (mute_box.x + 4, mute_box.centery), (mute_box.centerx - 1, mute_box.bottom - 5), 3)
+        pygame.draw.line(canvas, (115, 240, 145), (mute_box.centerx - 1, mute_box.bottom - 5), (mute_box.right - 4, mute_box.y + 5), 3)
+
+    # 2. DISPLAY
+    _draw_section_header(canvas, font_small, panel.x + 28, panel.y + 162, panel.w - 56, "DISPLAY")
+    res_prev, res_next = rects["res_prev"], rects["res_next"]
+    canvas.blit(font_small.render("RESOLUTION", True, (220, 228, 240)), (panel.x + 42, res_prev.y + 6))
+    for r, sym in ((res_prev, "<"), (res_next, ">")):
+        pygame.draw.rect(canvas, (46, 58, 78), r, border_radius=5)
+        pygame.draw.rect(canvas, (120, 135, 160), r, 1, border_radius=5)
+        s = font_small.render(sym, True, (235, 240, 250))
+        canvas.blit(s, s.get_rect(center=r.center))
+
+    res_box = pygame.Rect(res_prev.right + 6, res_prev.y, res_next.left - res_prev.right - 12, res_prev.h)
+    pygame.draw.rect(canvas, (20, 28, 40), res_box, border_radius=5)
+    pygame.draw.rect(canvas, (100, 118, 148), res_box, 1, border_radius=5)
+    rw, rh = config.RESOLUTIONS[draft["resolution_index"]]
+    res_surf = font_small.render(f"{rw} x {rh}", True, (240, 245, 255))
+    canvas.blit(res_surf, res_surf.get_rect(center=res_box.center))
+
+    canvas.blit(font_small.render("SCREEN MODE", True, (220, 228, 240)), (panel.x + 42, rects["windowed"].y + 6))
+    for key, label, active in (("windowed", "WINDOWED", not draft["fullscreen"]),
+                               ("fullscreen", "FULLSCREEN", draft["fullscreen"])):
+        r = rects[key]
+        pygame.draw.rect(canvas, (52, 74, 108) if active else (34, 44, 60), r, border_radius=5)
+        pygame.draw.rect(canvas, (255, 215, 95) if active else (95, 110, 135), r, 2 if active else 1, border_radius=5)
+        txt = font_small.render(label, True, (255, 235, 150) if active else (175, 185, 200))
+        canvas.blit(txt, txt.get_rect(center=r.center))
+
+    # 3. CONTROLS (2 columns x 5 rows)
+    _draw_section_header(canvas, font_small, panel.x + 28, panel.y + 252, panel.w - 56, "CONTROLS (CLICK TO REBIND)")
+    for idx, (action, label, _) in enumerate(settings.CONTROL_ACTIONS):
+        col = idx // 5
+        btn = rects["controls"][action]
+        lbl_x = panel.x + (42 if col == 0 else 372)
+        canvas.blit(font_small.render(label, True, (210, 220, 235)), (lbl_x, btn.y + 5))
+
+        is_listening = (rebinding_action == action)
+        pygame.draw.rect(canvas, (85, 65, 25) if is_listening else (22, 30, 44), btn, border_radius=5)
+        pygame.draw.rect(canvas, (255, 220, 90) if is_listening else (105, 122, 150), btn, 2 if is_listening else 1, border_radius=5)
+        key_text = "Press Key..." if is_listening else keyboard.key_display_name(draft["controls"][action])
+        key_surf = font_small.render(key_text, True, (255, 235, 140) if is_listening else (235, 240, 250))
+        canvas.blit(key_surf, key_surf.get_rect(center=btn.center))
+
+    if notice:
+        n_surf = font_small.render(notice, True, (115, 240, 145))
+        canvas.blit(n_surf, n_surf.get_rect(center=(cx, panel.bottom - 56)))
+
+    # 底部按鈕
+    for key, label, bg, bd, fg in (
+        ("default", "DEFAULT",     (52, 62, 78),   (120, 135, 160), (225, 232, 245)),
+        ("apply",   "APPLY",       (195, 145, 45), (255, 225, 110), (255, 250, 230)),
+        ("close",   "CLOSE / ESC", (46, 76, 112),  (130, 175, 225), (235, 245, 255)),
+    ):
+        r = rects[key]
+        pygame.draw.rect(canvas, bg, r, border_radius=6)
+        pygame.draw.rect(canvas, bd, r, 2, border_radius=6)
+        s = font_small.render(label, True, fg)
+        canvas.blit(s, s.get_rect(center=r.center))

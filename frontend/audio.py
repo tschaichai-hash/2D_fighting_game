@@ -50,6 +50,8 @@ class AudioManager:
     def __init__(self):
         self.available = False
         self.muted = False
+        self.bgm_volume = config.BGM_VOLUME
+        self.sfx_volume = config.SFX_VOLUME
         self.current_bgm = None
         self.sfx: dict[str, pygame.mixer.Sound] = {}
         self._init_mixer()
@@ -85,7 +87,7 @@ class AudioManager:
             return
         try:
             pygame.mixer.music.load(path)
-            pygame.mixer.music.set_volume(0.0 if self.muted else config.BGM_VOLUME)
+            pygame.mixer.music.set_volume(0.0 if self.muted else self.bgm_volume)
             pygame.mixer.music.play(-1)
             self.current_bgm = name
         except pygame.error:
@@ -98,11 +100,27 @@ class AudioManager:
         if sound is not None:
             sound.play()
 
-    def toggle_mute(self):
-        self.muted = not self.muted
+    def set_bgm_volume(self, vol):
+        self.bgm_volume = max(0.0, min(1.0, float(vol)))
         if self.available:
-            pygame.mixer.music.set_volume(0.0 if self.muted else config.BGM_VOLUME)
+            pygame.mixer.music.set_volume(0.0 if self.muted else self.bgm_volume)
+
+    def set_sfx_volume(self, vol):
+        self.sfx_volume = max(0.0, min(1.0, float(vol)))
+        if self.available:
+            for sound in self.sfx.values():
+                sound.set_volume(0.0 if self.muted else self.sfx_volume)
+
+    def set_muted(self, muted):
+        self.muted = bool(muted)
+        if self.available:
+            pygame.mixer.music.set_volume(0.0 if self.muted else self.bgm_volume)
+            for sound in self.sfx.values():
+                sound.set_volume(0.0 if self.muted else self.sfx_volume)
         return self.muted
+
+    def toggle_mute(self):
+        return self.set_muted(not self.muted)
 
     def emit_frame_events(self, prev_state, curr_state):
         """比對前一幀與這一幀的狀態變化，觸發招式、命中、防禦、死亡與道具音效。"""

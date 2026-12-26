@@ -1,7 +1,9 @@
+import copy
 import random
 import pygame
 import config
 import save_data
+import settings
 from core import step
 from frontend import assets, audio, keyboard, render
 
@@ -12,17 +14,32 @@ SCREEN_PLAYER = "player"
 SCREEN_STAGE = "stage"
 SCREEN_DIFFICULTY = "difficulty"
 SCREEN_SHOP = "shop"
+SCREEN_SETTINGS = "settings"
 SCREEN_BATTLE = "battle"
 
 
 def main():
     pygame.init()
     pygame.display.set_caption("Boss Rush")
-    window = pygame.display.set_mode((config.INTERNAL_WIDTH, config.INTERNAL_HEIGHT))
+    user_settings = settings.load_settings()
+
+    def apply_display(cfg):
+        rw, rh = config.RESOLUTIONS[cfg["resolution_index"]]
+        flags = pygame.FULLSCREEN if cfg["fullscreen"] else 0
+        return pygame.display.set_mode((rw, rh), flags)
+
+    window = apply_display(user_settings)
     icon = pygame.image.load("assets/icon/icon.png").convert_alpha()
     pygame.display.set_icon(icon)
     canvas = pygame.Surface((config.INTERNAL_WIDTH, config.INTERNAL_HEIGHT))
     clock = pygame.time.Clock()
+
+    def to_canvas(pos):
+        ww, wh = window.get_size()
+        return (
+            pos[0] * config.INTERNAL_WIDTH // max(1, ww),
+            pos[1] * config.INTERNAL_HEIGHT // max(1, wh),
+        )
 
     # 素材：必須在 set_mode 之後、迴圈之前載入，而且只載入一次
     sprites = {}                                 # 角色名稱 -> 動畫。用到才載入、載過就不再載（每隻角色都放大過，很吃記憶體）
@@ -43,8 +60,16 @@ def main():
     shop_sign = assets.load_shop_sign()
     shop_panel = assets.load_shop_panel()
     shop_icons = assets.load_shop_item_icons()
+    settings_icon = assets.load_settings_icon((44, 44))
     sfx = audio.AudioManager()
+    sfx.set_bgm_volume(user_settings["bgm_volume"])
+    sfx.set_sfx_volume(user_settings["sfx_volume"])
+    sfx.set_muted(user_settings["muted"])
     sfx.play_bgm("menu")
+    keyboard.apply_controls(user_settings["controls"])
+    settings_draft = copy.deepcopy(user_settings)
+    rebinding_action = None
+    settings_notice = ""
     font = pygame.font.Font(None, 22)
     font_menu_option = pygame.font.Font(None, 28)
     font_menu_title = pygame.font.Font(None, 46)
@@ -337,6 +362,7 @@ def main():
     while running:
         # 1. 事件
         for event in pygame.event.get():
+            mpos = to_canvas(event.pos) if hasattr(event, "pos") else (0, 0)
             if event.type == pygame.QUIT:
                 running = False
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_F1:
@@ -344,7 +370,9 @@ def main():
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_F2:
                 show_ground_line = not show_ground_line
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_F3:
-                sfx.toggle_mute()
+                user_settings["muted"] = sfx.toggle_mute()
+                if screen == SCREEN_SETTINGS:
+                    settings_draft["muted"] = user_settings["muted"]
 
             # ---- 玩家存檔畫面：輸入名字建立，或點選既有玩家
             elif screen == SCREEN_PLAYER:
@@ -372,7 +400,7 @@ def main():
                         player_error = ""
                 elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                     for name, rect in render.get_player_option_rects(players):
-                        if rect.collidepoint(event.pos):
+                        if rect.collidepoint(mpos):
                             sfx.play_sfx("menu_confirm")
                             select_player(name)
                             break
@@ -394,19 +422,112 @@ def main():
                         enter_stage(stage_cursor)
                 elif event.type == pygame.MOUSEMOTION:
                     for i, rect in enumerate(render.get_stage_card_rects()):
-                        if rect.collidepoint(event.pos):
+                        if rect.collidepoint(mpos):
                             stage_cursor = i
                             break
                 elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                    if render.get_player_bar_rect().collidepoint(event.pos):
+                    if render.get_player_bar_rect().collidepoint(mpos):
                         open_player_menu()
-                    elif render.get_shop_hut_rect().collidepoint(event.pos):
+                    elif render.get_settings_icon_rect().collidepoint(mpos):
+                        settings_draft = copy.deepcopy(user_settings)
+                        rebinding_action = None
+                        settings_notice = ""
+                        screen = SCREEN_SETTINGS
+                        sfx.play_sfx("menu_confirm")
+                    elif render.get_shop_hut_rect().collidepoint(mpos):
                         open_shop()
                     else:
                         for i, rect in enumerate(render.get_stage_card_rects()):
-                            if rect.collidepoint(event.pos):
+                            if rect.collidepoint(mpos):
                                 stage_cursor = i
                                 enter_stage(i)
+                                break
+
+            # ---- 設定畫面
+            elif screen == SCREEN_SETTINGS:
+                srects = render.get_settings_rects()
+                if event.type == pygame.KEYDOWN:
+                    if rebinding_action is not None:
+                        if event.key != pygame.K_ESCAPE:
+                            old_key = settings_draft["controls"][rebinding_action]
+                            for act, k in list(settings_draft["controls"].items()):
+                                if k == event.key and act != rebinding_action:
+                                    settings_draft["controls"][act] = old_key
+                            settings_draft["controls"][rebinding_action] = event.key
+                            settings_notice = ""
+                            sfx.play_sfx("menu_confirm")
+                        rebinding_action = None
+                    elif event.key == pygame.K_ESCAPE:
+                        sfx.set_bgm_volume(user_settings["bgm_volume"])
+                        sfx.set_sfx_volume(user_settings["sfx_volume"])
+                        sfx.set_muted(user_settings["muted"])
+                        screen = SCREEN_STAGE
+                        sfx.play_sfx("menu_move")
+                elif event.type == pygame.MOUSEMOTION and pygame.mouse.get_pressed()[0]:
+                    if srects["bgm_bar"].inflate(0, 10).collidepoint(mpos):
+                        rel = (mpos[0] - srects["bgm_bar"].x) / max(1, srects["bgm_bar"].w)
+                        settings_draft["bgm_volume"] = max(0.0, min(1.0, round(rel, 2)))
+                        sfx.set_bgm_volume(settings_draft["bgm_volume"])
+                    elif srects["sfx_bar"].inflate(0, 10).collidepoint(mpos):
+                        rel = (mpos[0] - srects["sfx_bar"].x) / max(1, srects["sfx_bar"].w)
+                        settings_draft["sfx_volume"] = max(0.0, min(1.0, round(rel, 2)))
+                        sfx.set_sfx_volume(settings_draft["sfx_volume"])
+                elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    rebinding_action = None
+                    settings_notice = ""
+                    if srects["bgm_bar"].inflate(0, 10).collidepoint(mpos):
+                        rel = (mpos[0] - srects["bgm_bar"].x) / max(1, srects["bgm_bar"].w)
+                        settings_draft["bgm_volume"] = max(0.0, min(1.0, round(rel, 2)))
+                        sfx.set_bgm_volume(settings_draft["bgm_volume"])
+                    elif srects["sfx_bar"].inflate(0, 10).collidepoint(mpos):
+                        rel = (mpos[0] - srects["sfx_bar"].x) / max(1, srects["sfx_bar"].w)
+                        settings_draft["sfx_volume"] = max(0.0, min(1.0, round(rel, 2)))
+                        sfx.set_sfx_volume(settings_draft["sfx_volume"])
+                        sfx.play_sfx("menu_move")
+                    elif srects["mute_box"].collidepoint(mpos):
+                        settings_draft["muted"] = not settings_draft["muted"]
+                        sfx.set_muted(settings_draft["muted"])
+                        sfx.play_sfx("menu_move")
+                    elif srects["res_prev"].collidepoint(mpos):
+                        settings_draft["resolution_index"] = (settings_draft["resolution_index"] - 1) % len(config.RESOLUTIONS)
+                        sfx.play_sfx("menu_move")
+                    elif srects["res_next"].collidepoint(mpos):
+                        settings_draft["resolution_index"] = (settings_draft["resolution_index"] + 1) % len(config.RESOLUTIONS)
+                        sfx.play_sfx("menu_move")
+                    elif srects["windowed"].collidepoint(mpos):
+                        settings_draft["fullscreen"] = False
+                        sfx.play_sfx("menu_move")
+                    elif srects["fullscreen"].collidepoint(mpos):
+                        settings_draft["fullscreen"] = True
+                        sfx.play_sfx("menu_move")
+                    elif srects["default"].collidepoint(mpos):
+                        settings_draft = settings.default_settings()
+                        sfx.set_bgm_volume(settings_draft["bgm_volume"])
+                        sfx.set_sfx_volume(settings_draft["sfx_volume"])
+                        sfx.set_muted(settings_draft["muted"])
+                        settings_notice = "Reset to defaults (click APPLY to save)"
+                        sfx.play_sfx("menu_move")
+                    elif srects["apply"].collidepoint(mpos):
+                        user_settings = copy.deepcopy(settings_draft)
+                        window = apply_display(user_settings)
+                        sfx.set_bgm_volume(user_settings["bgm_volume"])
+                        sfx.set_sfx_volume(user_settings["sfx_volume"])
+                        sfx.set_muted(user_settings["muted"])
+                        keyboard.apply_controls(user_settings["controls"])
+                        settings.save_settings(user_settings)
+                        settings_notice = "Settings applied & saved!"
+                        sfx.play_sfx("menu_confirm")
+                    elif srects["close"].collidepoint(mpos):
+                        sfx.set_bgm_volume(user_settings["bgm_volume"])
+                        sfx.set_sfx_volume(user_settings["sfx_volume"])
+                        sfx.set_muted(user_settings["muted"])
+                        screen = SCREEN_STAGE
+                        sfx.play_sfx("menu_move")
+                    else:
+                        for action, btn_rect in srects["controls"].items():
+                            if btn_rect.collidepoint(mpos):
+                                rebinding_action = action
+                                sfx.play_sfx("menu_move")
                                 break
 
             # ---- 商店畫面
@@ -423,16 +544,16 @@ def main():
                     max_scroll = render.get_shop_max_scroll()
                     shop_scroll_y = max(0, min(max_scroll, shop_scroll_y - event.y * 32))
                 elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                    if render.get_player_bar_rect().collidepoint(event.pos):
+                    if render.get_player_bar_rect().collidepoint(mpos):
                         open_player_menu()
-                    elif (render.get_shop_merchant_rect().collidepoint(event.pos)
-                          or (shop_quote and render.get_shop_bubble_rect(font, shop_quote).collidepoint(event.pos))):
+                    elif (render.get_shop_merchant_rect().collidepoint(mpos)
+                          or (shop_quote and render.get_shop_bubble_rect(font, shop_quote).collidepoint(mpos))):
                         next_merchant_quote()
-                    elif shop_selected_index is not None and render.get_shop_buy_button_rect().collidepoint(event.pos):
+                    elif shop_selected_index is not None and render.get_shop_buy_button_rect().collidepoint(mpos):
                         buy_selected_item()
-                    elif render.get_shop_viewport_rect().collidepoint(event.pos):
+                    elif render.get_shop_viewport_rect().collidepoint(mpos):
                         for i, rect in render.get_shop_item_rects(shop_scroll_y):
-                            if rect.collidepoint(event.pos):
+                            if rect.collidepoint(mpos):
                                 shop_selected_index = i
                                 sfx.play_sfx("menu_move")
                                 break
@@ -458,15 +579,15 @@ def main():
                             start_match(ORDER[menu_index])
                 elif event.type == pygame.MOUSEMOTION:
                     for i, (_, rect) in enumerate(render.get_menu_option_rects()):
-                        if rect.collidepoint(event.pos):
+                        if rect.collidepoint(mpos):
                             menu_index = i
                             break
                 elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                    if render.get_player_bar_rect().collidepoint(event.pos):
+                    if render.get_player_bar_rect().collidepoint(mpos):
                         open_player_menu()
                     else:
                         for i, (key, rect) in enumerate(render.get_menu_option_rects()):
-                            if rect.collidepoint(event.pos):
+                            if rect.collidepoint(mpos):
                                 menu_index = i
                                 if i < unlocked_count(boss_name):
                                     sfx.play_sfx("menu_confirm")
@@ -486,12 +607,12 @@ def main():
                         finish_tutorial()
                     elif not in_tutorial and event.key == pygame.K_r:
                         start_match(difficulty)
-                    elif event.key in (pygame.K_4, pygame.K_5, pygame.K_6, pygame.K_7):
-                        potion_idx = event.key - pygame.K_4
-                        if potion_idx < len(config.SHOP_POTION_ORDER):
-                            try_use_potion(config.SHOP_POTION_ORDER[potion_idx])
+                    elif event.key in tuple(user_settings["controls"].get(f"potion{idx + 1}") for idx in range(len(config.SHOP_POTION_ORDER))):
+                        potion_keys = [user_settings["controls"].get(f"potion{idx + 1}") for idx in range(len(config.SHOP_POTION_ORDER))]
+                        potion_idx = potion_keys.index(event.key)
+                        try_use_potion(config.SHOP_POTION_ORDER[potion_idx])
                 elif in_tutorial and event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                    if render.get_tutorial_next_rect().collidepoint(event.pos):
+                    if render.get_tutorial_next_rect().collidepoint(mpos):
                         advance_tutorial()
 
         # 2. 只有戰鬥畫面才推進遊戲幀
@@ -597,6 +718,18 @@ def main():
                     best_times,
                     boss_previews,
                     coins=coins,
+                    settings_icon=settings_icon,
+                    mouse_pos=to_canvas(pygame.mouse.get_pos()),
+                )
+            elif screen == SCREEN_SETTINGS:
+                render.draw_settings_menu(
+                    canvas,
+                    font_menu_title,
+                    font_menu_option,
+                    font,
+                    settings_draft,
+                    rebinding_action=rebinding_action,
+                    notice=settings_notice,
                 )
             elif screen == SCREEN_SHOP:
                 active_fb = shop_feedback if pygame.time.get_ticks() < shop_feedback_until else ""
@@ -634,7 +767,10 @@ def main():
                     coins=coins,
                 )
 
-        window.blit(canvas, (0, 0))
+        if window.get_size() == canvas.get_size():
+            window.blit(canvas, (0, 0))
+        else:
+            pygame.transform.scale(canvas, window.get_size(), window)
         pygame.display.flip()
 
         # 4. 控制速度
