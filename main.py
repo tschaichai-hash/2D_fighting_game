@@ -51,11 +51,13 @@ def main():
 
     get_sprites("soldier")
     boss_previews = {}                           # 大地圖上的 Boss 待機動畫
+    map_sizes = {"boss": (90, 84), "demon": (82, 78), "skeleton": (84, 84)}
     for i, stage in enumerate(config.STAGES):
         if stage["boss"]:
-            _, _, facing = render.STAGE_MAP_SPOTS[i] if i < len(render.STAGE_MAP_SPOTS) else (0, 0, "left")
+            facing = render.STAGE_MAP_SPOTS[i][2] if i < len(render.STAGE_MAP_SPOTS) else "left"
+            size = map_sizes.get(stage["boss"], (88, 84))
             boss_previews[stage["boss"]] = render.make_boss_preview(
-                get_sprites(stage["boss"]), (96, 92), facing=facing
+                get_sprites(stage["boss"]), size, facing=facing
             )
 
     stage_index = 0                              # 目前進入的關卡

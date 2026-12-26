@@ -434,11 +434,11 @@ def _boss_display_name(boss_name):
 
 
 # ---------------------------------------------------------------- 關卡選擇（大地圖）
-# 三個關卡對應 bg_menu.jpg 上的三個圓形平台：(中心 x, 腳底 y, 面向)
+# 三個關卡對應 bg_menu.jpg 上的三個圓形平台：(中心 x, 腳底 y, 面向, 圖片水平微調)
 STAGE_MAP_SPOTS = (
-    (154, 398, "right"),   # STAGE 1：左下荒漠石台（Blood Monster）
-    (786, 324, "left"),    # STAGE 2：右下水上木台（Demon）
-    (480, 202, "left"),    # STAGE 3：上方大樹石陣（Skeleton Knight）
+    (160, 386, "right",  0),   # STAGE 1：左下荒漠石台（Blood Monster）
+    (782, 312, "left",  -10),  # STAGE 2：右下水上木台（Demon，刀刃往左伸，往左微調讓雙腳在台心）
+    (482, 188, "left",   8),   # STAGE 3：上方大樹石陣（Skeleton Knight，長劍往右伸，往右微調讓雙腳在台心）
 )
 
 
@@ -465,7 +465,7 @@ def get_stage_card_rects():
     """回傳大地圖上每個 Boss 區域（角色＋銘牌）的點擊範圍，供滑鼠懸停與點擊共用。"""
     rects = []
     for i in range(len(config.STAGES)):
-        cx, foot_y, _ = STAGE_MAP_SPOTS[i] if i < len(STAGE_MAP_SPOTS) else (180 + i * 300, 300, "left")
+        cx, foot_y, *_ = STAGE_MAP_SPOTS[i] if i < len(STAGE_MAP_SPOTS) else (180 + i * 300, 300, "left", 0)
         rects.append(pygame.Rect(cx - 100, foot_y - 100, 200, 154))
     return rects
 
@@ -492,15 +492,13 @@ def draw_stage_menu(canvas, font_title, font_option, font_small, selected_index,
         boss = stage.get("boss")
         is_selected = (i == selected_index)
         playable = boss is not None
-        spot_x, foot_y, _ = STAGE_MAP_SPOTS[i] if i < len(STAGE_MAP_SPOTS) else (rect.centerx, rect.bottom - 52, "left")
+        spot = STAGE_MAP_SPOTS[i] if i < len(STAGE_MAP_SPOTS) else (rect.centerx, rect.bottom - 52, "left", 0)
+        spot_x, foot_y, _, sprite_dx = spot
 
-        # 1. 腳底陰影與選中光環
-        shadow_surf = pygame.Surface((96, 26), pygame.SRCALPHA)
-        pygame.draw.ellipse(shadow_surf, (0, 0, 0, 115), (4, 4, 88, 18))
-        canvas.blit(shadow_surf, shadow_surf.get_rect(center=(spot_x, foot_y)))
+        # 1. 選中光環
         if is_selected:
             pulse = 2 + int(2 * math.sin(ticks / 180))
-            ring_rect = pygame.Rect(0, 0, 104 + pulse * 2, 28 + pulse)
+            ring_rect = pygame.Rect(0, 0, 94 + pulse * 2, 24 + pulse)
             ring_rect.center = (spot_x, foot_y)
             pygame.draw.ellipse(canvas, (255, 225, 100), ring_rect, 3)
 
@@ -515,7 +513,7 @@ def draw_stage_menu(canvas, font_title, font_option, font_small, selected_index,
             else:
                 img = preview
             if img is not None:
-                img_rect = img.get_rect(midbottom=(spot_x, foot_y))
+                img_rect = img.get_rect(midbottom=(spot_x + sprite_dx, foot_y))
                 canvas.blit(img, img_rect)
                 top_y = img_rect.top
 
@@ -529,7 +527,7 @@ def draw_stage_menu(canvas, font_title, font_option, font_small, selected_index,
 
         # 4. 平台下方精簡銘牌（關卡＋Boss 名稱＋4 格通關進度）
         plate = pygame.Rect(0, 0, 200, 46)
-        plate.midtop = (spot_x, foot_y + 8)
+        plate.midtop = (spot_x, foot_y + 12)
         plate_surf = pygame.Surface(plate.size, pygame.SRCALPHA)
         plate_surf.fill((20, 24, 36, 220 if is_selected else 185))
         canvas.blit(plate_surf, plate.topleft)
