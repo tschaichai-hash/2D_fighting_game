@@ -309,7 +309,7 @@ SHOP_ITEMS: tuple[dict[str, Any], ...] = (
      "melee_bonus": 15,
      "desc": "Permanent: Melee DMG +15 (basic & skill 1).",
      "icon": "assets/ui/items/axe.png"},
-    {"id": "ring",          "name": "Ruby Ring",     "price": 5000, "consumable": False,
+    {"id": "ring",          "name": "Ruby Ring",     "price": 20000, "consumable": False,
      "melee_bonus": 10, "ranged_bonus": 10, "dot_bonus": 10,
      "desc": "Permanent: All DMG +10 (melee, ranged, DoT).",
      "icon": "assets/ui/items/ring.png"},
