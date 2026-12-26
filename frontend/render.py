@@ -219,44 +219,87 @@ def _draw_enrage_badge(canvas, font, x, y, frame_count):
     canvas.blit(surf, (badge_rect.x + 20, badge_rect.y + pad_y))
 
 
-def _draw_potion_slots(canvas, font, fighter, x, y, shop_icons, inventory):
-    """在技能欄右側繪製 4 個商店藥水快捷格（4:紅 5:藍 6:綠 7:紫），顯示數量與增益剩餘秒數。"""
+def _draw_loadout_slots(canvas, font, fighter, x, y, shop_icons, inventory, equipped,
+                        show_gear_info=False, loadout_keys=("4", "5"), potion_used=False):
+    """在技能欄右側繪製戰前攜帶的 2 個道具格（限帶 1 瓶藥水 + 1 件裝備），並於按 5 時顯示裝備效果。"""
     inv = inventory or {}
+    eq = equipped or {}
+    item_map = {item["id"]: item for item in config.SHOP_ITEMS}
     buff_map = {
         "potion_blue": (fighter.cd_buff_frames, (100, 185, 255)),
         "potion_green": (fighter.energy_buff_frames, (110, 235, 130)),
         "potion_purple": (fighter.dot_buff_frames, (205, 130, 255)),
     }
-    box_w, box_h, gap = 46, 52, 6
-    for k, pid in enumerate(config.SHOP_POTION_ORDER):
-        bx = x + k * (box_w + gap)
-        count = inv.get(pid, 0)
-        buff_frames, buff_col = buff_map.get(pid, (0, (255, 110, 110)))
-        active = buff_frames > 0
+    box_w, box_h, gap = 54, 52, 8
 
-        bg = (48, 56, 72) if count > 0 else (34, 36, 44)
-        border = buff_col if active else ((195, 200, 215) if count > 0 else (85, 88, 100))
-        pygame.draw.rect(canvas, bg, (bx, y, box_w, box_h), border_radius=4)
-        pygame.draw.rect(canvas, border, (bx, y, box_w, box_h), 2, border_radius=4)
-
+    # 1. 消耗品藥水格 (Key 4，每場對戰限帶 1 瓶)
+    pid = eq.get("potion")
+    has_potion = bool(pid) and (not potion_used) and inv.get(pid, 0) > 0
+    buff_frames, buff_col = buff_map.get(pid, (0, (255, 110, 110))) if pid else (0, (120, 125, 135))
+    active = buff_frames > 0
+    p_bg = (48, 56, 72) if has_potion else (34, 36, 44)
+    p_border = buff_col if active else ((195, 200, 215) if has_potion else (85, 88, 100))
+    pygame.draw.rect(canvas, p_bg, (x, y, box_w, box_h), border_radius=4)
+    pygame.draw.rect(canvas, p_border, (x, y, box_w, box_h), 2, border_radius=4)
+    canvas.blit(font.render(loadout_keys[0], True, (220, 225, 235)), (x + 4, y + 2))
+    if has_potion:
         icon = _get_shop_icon_scaled(shop_icons, pid, 26)
         if icon is not None:
-            canvas.blit(icon, icon.get_rect(center=(bx + box_w // 2, y + 23)))
-
-        key_surf = font.render(str(4 + k), True, (220, 225, 235))
-        canvas.blit(key_surf, (bx + 4, y + 2))
-
-        cnt_col = (255, 230, 120) if count > 0 else (120, 125, 135)
-        cnt_surf = font.render(f"x{count}", True, cnt_col)
-        canvas.blit(cnt_surf, (bx + box_w - cnt_surf.get_width() - 3, y + box_h - 15))
-
+            canvas.blit(icon, icon.get_rect(center=(x + box_w // 2, y + 23)))
+        cnt_surf = font.render("x1", True, (255, 230, 120))
+        canvas.blit(cnt_surf, (x + box_w - cnt_surf.get_width() - 3, y + box_h - 15))
         if active:
             sec = (buff_frames + config.FPS - 1) // config.FPS
             sec_surf = font.render(f"{sec}s", True, buff_col)
-            canvas.blit(sec_surf, (bx + box_w - sec_surf.get_width() - 3, y + 2))
+            canvas.blit(sec_surf, (x + box_w - sec_surf.get_width() - 3, y + 2))
+    elif pid and potion_used:
+        used_s = font.render("USED", True, (130, 135, 148))
+        canvas.blit(used_s, used_s.get_rect(center=(x + box_w // 2, y + 29)))
+        if active:
+            sec = (buff_frames + config.FPS - 1) // config.FPS
+            sec_surf = font.render(f"{sec}s", True, buff_col)
+            canvas.blit(sec_surf, (x + box_w - sec_surf.get_width() - 3, y + 2))
+    else:
+        empty_s = font.render("POT", True, (110, 115, 128))
+        canvas.blit(empty_s, empty_s.get_rect(center=(x + box_w // 2, y + 29)))
+
+    # 2. 永久裝備格 (Key 5)
+    gx = x + box_w + gap
+    gid = eq.get("gear")
+    gear_spec = item_map.get(gid) if gid else None
+    g_bg = (52, 58, 76) if gear_spec else (34, 36, 44)
+    g_border = (255, 220, 105) if (gear_spec and show_gear_info) else ((170, 195, 230) if gear_spec else (85, 88, 100))
+    pygame.draw.rect(canvas, g_bg, (gx, y, box_w, box_h), border_radius=4)
+    pygame.draw.rect(canvas, g_border, (gx, y, box_w, box_h), 2, border_radius=4)
+    canvas.blit(font.render(loadout_keys[1], True, (220, 225, 235)), (gx + 4, y + 2))
+    if gear_spec:
+        icon = _get_shop_icon_scaled(shop_icons, gid, 26)
+        if icon is not None:
+            canvas.blit(icon, icon.get_rect(center=(gx + box_w // 2, y + 23)))
+        info_s = font.render("GEAR", True, (165, 215, 255))
+        canvas.blit(info_s, (gx + box_w - info_s.get_width() - 3, y + box_h - 15))
+    else:
+        empty_g = font.render("GEAR", True, (110, 115, 128))
+        canvas.blit(empty_g, empty_g.get_rect(center=(gx + box_w // 2, y + 29)))
+
+    # 3. 按 5 查看裝備效果浮動提示框
+    if show_gear_info:
+        title = gear_spec["name"] if gear_spec else "No Gear Equipped"
+        desc = gear_spec["desc"] if gear_spec else "Equip a permanent gear in Inventory before battle."
+        t_surf = font.render(title, True, (255, 225, 120))
+        d_surf = font.render(desc, True, (225, 232, 245))
+        tip_w = max(210, t_surf.get_width() + 20, d_surf.get_width() + 20)
+        tip_rect = pygame.Rect(x, y + box_h + 6, tip_w, 46)
+        tip_surf = pygame.Surface(tip_rect.size, pygame.SRCALPHA)
+        tip_surf.fill((18, 22, 34, 230))
+        canvas.blit(tip_surf, tip_rect.topleft)
+        pygame.draw.rect(canvas, (255, 215, 100), tip_rect, 1, border_radius=6)
+        canvas.blit(t_surf, (tip_rect.x + 10, tip_rect.y + 6))
+        canvas.blit(d_surf, (tip_rect.x + 10, tip_rect.y + 24))
 
 
-def draw_hud(canvas, font, state, skill_labels, shop_icons=None, inventory=None):
+def draw_hud(canvas, font, state, skill_labels, shop_icons=None, inventory=None,
+             equipped=None, show_gear_info=False, loadout_keys=("4", "5"), potion_used=False):
     diff_info = config.DIFFICULTIES.get(state.difficulty, {})
     diff_name = diff_info.get("name", str(state.difficulty).upper())
 
@@ -300,19 +343,24 @@ def draw_hud(canvas, font, state, skill_labels, shop_icons=None, inventory=None)
             row_labels = skill_labels[i] if i < len(skill_labels) else tuple(str(n + 1) for n in range(count))
             skill_x = x + BAR_W - boxes_w if right else x
             _draw_skill_boxes(canvas, font, f, skill_x, 88, row_labels)
-            _draw_potion_slots(canvas, font, f, skill_x + count * (68 + 8) + 8, 88, shop_icons, inventory)
+            _draw_loadout_slots(
+                canvas, font, f, skill_x + count * (68 + 8) + 8, 88,
+                shop_icons, inventory, equipped,
+                show_gear_info=show_gear_info, loadout_keys=loadout_keys,
+                potion_used=potion_used,
+            )
 
     _text(
         canvas,
         font,
-        "Move: A/D | Jump: Space | Skills: 1/2/3 | Potions: 4/5/6/7 | Block: Hold away",
+        f"Move: A/D | Jump: Space | Skills: 1/2/3 | Potion: {loadout_keys[0]} | Gear Info: {loadout_keys[1]} | Block: Hold away",
         (20, 498),
         (200, 200, 210),
     )
     _text(
         canvas,
         font,
-        "F1: hitbox | F2: ground line | F3: mute | M / ESC: menu | R: restart",
+        "F3: mute | M / ESC: menu | R: restart",
         (20, 516),
         (200, 200, 210),
     )
@@ -394,6 +442,11 @@ def get_shop_hut_rect():
 def get_settings_icon_rect():
     """主畫面右上角設定齒輪圖示的點擊範圍。"""
     return pygame.Rect(config.INTERNAL_WIDTH - 58, 10, 46, 46)
+
+
+def get_inventory_icon_rect():
+    """主畫面右上角背包圖示的點擊範圍（位於設定圖示左側）。"""
+    return pygame.Rect(config.INTERNAL_WIDTH - 112, 10, 46, 46)
 
 
 def get_player_option_rects(players):
@@ -490,14 +543,26 @@ def _draw_lock(canvas, center, color):
 
 def draw_stage_menu(canvas, font_title, font_option, font_small, selected_index, player_name,
                     wins, losses, best_times, boss_previews, coins=None,
-                    settings_icon=None, mouse_pos=None):
+                    settings_icon=None, inventory_icon=None, mouse_pos=None):
     """闖關模式的大地圖關卡選擇畫面：將三隻 Boss 放置在背景的三個區塊平台上。"""
     _draw_player_bar(canvas, font_small, player_name, wins, losses, coins=coins)
     cx = config.INTERNAL_WIDTH // 2
     ticks = pygame.time.get_ticks()
     mpos = mouse_pos if mouse_pos is not None else pygame.mouse.get_pos()
 
-    # 右上角設定齒輪按鈕
+    # 右上角背包按鈕（位於設定左側）與設定齒輪按鈕
+    inv_rect = get_inventory_icon_rect()
+    inv_hover = inv_rect.collidepoint(mpos)
+    if inventory_icon is not None:
+        canvas.blit(inventory_icon, inventory_icon.get_rect(center=inv_rect.center))
+        if inv_hover:
+            pygame.draw.rect(canvas, (255, 235, 130), inv_rect, 2, border_radius=6)
+    else:
+        pygame.draw.rect(canvas, (45, 52, 70) if inv_hover else (30, 34, 48), inv_rect, border_radius=8)
+        pygame.draw.rect(canvas, (255, 225, 100) if inv_hover else (130, 140, 165), inv_rect, 2, border_radius=8)
+        bag_txt = font_small.render("BAG", True, (255, 225, 100))
+        canvas.blit(bag_txt, bag_txt.get_rect(center=inv_rect.center))
+
     set_rect = get_settings_icon_rect()
     set_hover = set_rect.collidepoint(mpos)
     if settings_icon is not None:
@@ -592,12 +657,12 @@ def draw_stage_menu(canvas, font_title, font_option, font_small, selected_index,
     canvas.blit(shop_txt, shop_txt.get_rect(center=shop_badge.center))
 
     # 底部操作提示條
-    hint_rect = pygame.Rect(0, 0, 620, 26)
+    hint_rect = pygame.Rect(0, 0, 660, 26)
     hint_rect.midbottom = (cx, config.INTERNAL_HEIGHT - 8)
     hint_bg = pygame.Surface(hint_rect.size, pygame.SRCALPHA)
     hint_bg.fill((16, 18, 28, 175))
     canvas.blit(hint_bg, hint_rect.topleft)
-    hint = font_small.render("A/D: Stage  |  Enter/Click: Enter  |  Click SHOP: Store  |  ESC: Quit",
+    hint = font_small.render("A/D: Stage  |  Enter/Click: Enter  |  SHOP: Store  |  I: Inventory  |  ESC: Quit",
                              True, (220, 225, 235))
     canvas.blit(hint, hint.get_rect(center=hint_rect.center))
 
@@ -1092,9 +1157,9 @@ TUTORIAL_STEPS = (
         "tip": "Tip: Attacks and skills consume blue Energy (EN), which regenerates over time.",
     },
     {
-        "title": "TUTORIAL (4/4) : RANGED SKILL & POTIONS (arrow)",
+        "title": "TUTORIAL (4/4) : RANGED SKILL & LOADOUT (arrow)",
         "prompt": "Press [ 3 ] (arrow) to shoot a poison arrow (DoT)",
-        "tip": "Tip: Buy potions in the SHOP and press [ 4/5/6/7 ] to use them in battle!",
+        "tip": "Tip: Equip a potion & gear in Inventory! [4] uses potion, [5] views gear info.",
     },
 )
 
@@ -1107,11 +1172,32 @@ def get_tutorial_next_rect():
     return pygame.Rect(panel_x + panel_w - 138, panel_y + 12, 124, 28)
 
 
-def draw_tutorial(canvas, font_option, font_small, step_index, action_done=False):
+def draw_tutorial(canvas, font_option, font_small, step_index, action_done=False, controls=None):
     """在畫面上方中央繪製互動式新手教學引導面板（由玩家按 N 控制下一步／開始）。"""
     if not (0 <= step_index < len(TUTORIAL_STEPS)):
         return
-    info = TUTORIAL_STEPS[step_index]
+    base = TUTORIAL_STEPS[step_index]
+    keys = {
+        action: keyboard.key_display_name((controls or {}).get(action, default_k))
+        for action, _, default_k in settings.CONTROL_ACTIONS
+    }
+    dynamic_prompts = (
+        f"Press [ {keys['left']} ] or [ {keys['right']} ] to move left and right",
+        f"Press [ {keys['jump']} ] to jump into the air",
+        f"Press [ {keys['attack']} ] (swing) or [ {keys['skill1']} ] (slash) to swing your sword",
+        f"Press [ {keys['skill2']} ] (arrow) to shoot a poison arrow (DoT)",
+    )
+    dynamic_tips = (
+        base["tip"],
+        base["tip"],
+        base["tip"],
+        f"Tip: Equip a potion & gear in Inventory! [{keys['use_potion']}] uses potion, [{keys['gear_info']}] views gear info.",
+    )
+    info = {
+        "title": base["title"],
+        "prompt": dynamic_prompts[step_index],
+        "tip": dynamic_tips[step_index],
+    }
     is_last = (step_index == len(TUTORIAL_STEPS) - 1)
     cx = config.INTERNAL_WIDTH // 2
     panel_rect = pygame.Rect(0, 0, 640, 148)
@@ -1203,10 +1289,10 @@ def get_settings_rects():
 
     controls = {}
     for idx, (action, _, _) in enumerate(settings.CONTROL_ACTIONS):
-        col = idx // 5
-        row = idx % 5
+        col = idx // 4
+        row = idx % 4
         bx = panel.x + (322 if col == 0 else 652)
-        by = panel.y + 278 + row * 28
+        by = panel.y + 282 + row * 32
         controls[action] = pygame.Rect(bx - 118, by, 118, 24)
 
     return {
@@ -1214,10 +1300,9 @@ def get_settings_rects():
         "bgm_bar": pygame.Rect(panel.x + 178, panel.y + 78, 260, 18),
         "sfx_bar": pygame.Rect(panel.x + 178, panel.y + 106, 260, 18),
         "mute_box": pygame.Rect(panel.x + 178, panel.y + 133, 22, 22),
-        "res_prev": pygame.Rect(panel.x + 178, panel.y + 182, 30, 26),
-        "res_next": pygame.Rect(panel.x + 372, panel.y + 182, 30, 26),
-        "windowed": pygame.Rect(panel.x + 178, panel.y + 214, 106, 26),
-        "fullscreen": pygame.Rect(panel.x + 294, panel.y + 214, 116, 26),
+        "windowed": pygame.Rect(panel.x + 178, panel.y + 194, 106, 26),
+        "fullscreen": pygame.Rect(panel.x + 294, panel.y + 194, 116, 26),
+        "hitbox_box": pygame.Rect(panel.x + 566, panel.y + 196, 22, 22),
         "controls": controls,
         "default": pygame.Rect(panel.x + 28, panel.bottom - 40, 112, 28),
         "apply": pygame.Rect(panel.right - 252, panel.bottom - 40, 104, 28),
@@ -1292,21 +1377,6 @@ def draw_settings_menu(canvas, font_title, font_option, font_small, draft, rebin
 
     # 2. DISPLAY
     _draw_section_header(canvas, font_small, panel.x + 28, panel.y + 162, panel.w - 56, "DISPLAY")
-    res_prev, res_next = rects["res_prev"], rects["res_next"]
-    canvas.blit(font_small.render("RESOLUTION", True, (220, 228, 240)), (panel.x + 42, res_prev.y + 6))
-    for r, sym in ((res_prev, "<"), (res_next, ">")):
-        pygame.draw.rect(canvas, (46, 58, 78), r, border_radius=5)
-        pygame.draw.rect(canvas, (120, 135, 160), r, 1, border_radius=5)
-        s = font_small.render(sym, True, (235, 240, 250))
-        canvas.blit(s, s.get_rect(center=r.center))
-
-    res_box = pygame.Rect(res_prev.right + 6, res_prev.y, res_next.left - res_prev.right - 12, res_prev.h)
-    pygame.draw.rect(canvas, (20, 28, 40), res_box, border_radius=5)
-    pygame.draw.rect(canvas, (100, 118, 148), res_box, 1, border_radius=5)
-    rw, rh = config.RESOLUTIONS[draft["resolution_index"]]
-    res_surf = font_small.render(f"{rw} x {rh}", True, (240, 245, 255))
-    canvas.blit(res_surf, res_surf.get_rect(center=res_box.center))
-
     canvas.blit(font_small.render("SCREEN MODE", True, (220, 228, 240)), (panel.x + 42, rects["windowed"].y + 6))
     for key, label, active in (("windowed", "WINDOWED", not draft["fullscreen"]),
                                ("fullscreen", "FULLSCREEN", draft["fullscreen"])):
@@ -1316,10 +1386,18 @@ def draw_settings_menu(canvas, font_title, font_option, font_small, draft, rebin
         txt = font_small.render(label, True, (255, 235, 150) if active else (175, 185, 200))
         canvas.blit(txt, txt.get_rect(center=r.center))
 
-    # 3. CONTROLS (2 columns x 5 rows)
+    hb_box = rects["hitbox_box"]
+    canvas.blit(font_small.render("SHOW HITBOX", True, (220, 228, 240)), (panel.x + 454, hb_box.y + 4))
+    pygame.draw.rect(canvas, (45, 58, 78), hb_box, border_radius=4)
+    pygame.draw.rect(canvas, (215, 165, 65) if draft.get("show_hitbox") else (120, 135, 160), hb_box, 2, border_radius=4)
+    if draft.get("show_hitbox"):
+        pygame.draw.line(canvas, (115, 240, 145), (hb_box.x + 4, hb_box.centery), (hb_box.centerx - 1, hb_box.bottom - 5), 3)
+        pygame.draw.line(canvas, (115, 240, 145), (hb_box.centerx - 1, hb_box.bottom - 5), (hb_box.right - 4, hb_box.y + 5), 3)
+
+    # 3. CONTROLS (2 columns x 4 rows)
     _draw_section_header(canvas, font_small, panel.x + 28, panel.y + 252, panel.w - 56, "CONTROLS (CLICK TO REBIND)")
     for idx, (action, label, _) in enumerate(settings.CONTROL_ACTIONS):
-        col = idx // 5
+        col = idx // 4
         btn = rects["controls"][action]
         lbl_x = panel.x + (42 if col == 0 else 372)
         canvas.blit(font_small.render(label, True, (210, 220, 235)), (lbl_x, btn.y + 5))
@@ -1346,3 +1424,183 @@ def draw_settings_menu(canvas, font_title, font_option, font_small, draft, rebin
         pygame.draw.rect(canvas, bd, r, 2, border_radius=6)
         s = font_small.render(label, True, fg)
         canvas.blit(s, s.get_rect(center=r.center))
+
+
+
+# ---------------------------------------------------------------- 背包介面（戰前攜帶 2 格：1 藥水 + 1 裝備）
+def _inventory_sorted_items(inventory, owned_items):
+    inv = inventory or {}
+    owned = set(owned_items or ())
+    potions = [
+        item for item in config.SHOP_ITEMS
+        if item.get("consumable") and inv.get(item["id"], 0) > 0
+    ]
+    gears = [
+        item for item in config.SHOP_ITEMS
+        if not item.get("consumable") and item["id"] in owned
+    ]
+    return potions, gears
+
+
+def get_inventory_rects(inventory, owned_items):
+    """回傳背包介面所有互動元件的 Rect 字典，供繪圖與滑鼠事件共用。"""
+    cx = config.INTERNAL_WIDTH // 2
+    panel = pygame.Rect(0, 0, 760, 464)
+    panel.center = (cx, config.INTERNAL_HEIGHT // 2 + 16)
+
+    slot_w, slot_h, slot_gap = 338, 66, 20
+    slots_x0 = panel.x + (panel.w - (slot_w * 2 + slot_gap)) // 2
+    slot_y = panel.y + 62
+    slot_potion = pygame.Rect(slots_x0, slot_y, slot_w, slot_h)
+    slot_gear = pygame.Rect(slots_x0 + slot_w + slot_gap, slot_y, slot_w, slot_h)
+
+    potions, gears = _inventory_sorted_items(inventory, owned_items)
+    list_y0 = panel.y + 164
+    row_h, row_gap = 36, 6
+
+    potion_rects = [
+        (item["id"], pygame.Rect(slot_potion.x, list_y0 + i * (row_h + row_gap), slot_w, row_h))
+        for i, item in enumerate(potions[:5])
+    ]
+    gear_rects = [
+        (item["id"], pygame.Rect(slot_gear.x, list_y0 + i * (row_h + row_gap), slot_w, row_h))
+        for i, item in enumerate(gears[:6])
+    ]
+
+    return {
+        "panel": panel,
+        "slot_potion": slot_potion,
+        "slot_gear": slot_gear,
+        "potions": potion_rects,
+        "gears": gear_rects,
+        "close": pygame.Rect(panel.right - 134, panel.bottom - 38, 110, 26),
+    }
+
+
+def draw_inventory_menu(canvas, font_option, font_small, player_name, coins,
+                        shop_icons, inventory, owned_items, equipped,
+                        mouse_pos=None, feedback=""):
+    """繪製背包與戰前攜帶道具選擇面板（1 瓶藥水 + 1 件永久裝備）。"""
+    _dim_overlay(canvas, 165)
+    _draw_player_bar(canvas, font_small, player_name, coins=coins)
+    mpos = mouse_pos if mouse_pos is not None else pygame.mouse.get_pos()
+    rects = get_inventory_rects(inventory, owned_items)
+    panel = rects["panel"]
+    cx = config.INTERNAL_WIDTH // 2
+
+    # 主面板與金色邊框
+    pygame.draw.rect(canvas, (30, 40, 56), panel, border_radius=10)
+    pygame.draw.rect(canvas, (215, 165, 65), panel, 3, border_radius=10)
+    pygame.draw.rect(canvas, (70, 86, 112), panel.inflate(-10, -10), 1, border_radius=8)
+
+    # 標題牌
+    banner = pygame.Rect(0, 0, 260, 38)
+    banner.center = (cx, panel.top)
+    pygame.draw.rect(canvas, (28, 38, 56), banner, border_radius=8)
+    pygame.draw.rect(canvas, (215, 165, 65), banner, 2, border_radius=8)
+    t_surf = font_option.render("INVENTORY", True, (255, 220, 105))
+    canvas.blit(t_surf, t_surf.get_rect(center=banner.center))
+
+    sub_s = font_small.render("Select up to 2 items to bring into battle: 1 Potion (Key 4) + 1 Gear (Key 5)",
+                              True, (195, 208, 228))
+    canvas.blit(sub_s, sub_s.get_rect(center=(cx, panel.y + 38)))
+
+    item_map = {item["id"]: item for item in config.SHOP_ITEMS}
+    inv = inventory or {}
+    eq = equipped or {}
+    hovered_item = None
+
+    # 頂端 2 個戰前裝備槽
+    for slot_key, slot_rect, title_lbl, empty_lbl in (
+        ("potion", rects["slot_potion"], "SLOT 1 : POTION [Key 4]", "Empty - Pick a potion below"),
+        ("gear",   rects["slot_gear"],   "SLOT 2 : GEAR [Key 5]",   "Empty - Pick a gear below"),
+    ):
+        item_id = eq.get(slot_key)
+        spec = item_map.get(item_id) if item_id else None
+        is_hover = slot_rect.collidepoint(mpos)
+        if spec and is_hover:
+            hovered_item = spec
+        bg = (48, 64, 88) if spec else (26, 33, 46)
+        bd = (255, 225, 110) if (is_hover and spec) else ((120, 215, 155) if spec else (78, 92, 118))
+        pygame.draw.rect(canvas, bg, slot_rect, border_radius=8)
+        pygame.draw.rect(canvas, bd, slot_rect, 2, border_radius=8)
+
+        canvas.blit(font_small.render(title_lbl, True, (255, 222, 120)), (slot_rect.x + 12, slot_rect.y + 6))
+        if spec:
+            icon = _get_shop_icon_scaled(shop_icons, item_id, 34)
+            if icon is not None:
+                canvas.blit(icon, (slot_rect.x + 14, slot_rect.y + 24))
+            tx = slot_rect.x + 56
+            extra = f" (x1 | Bag: {inv.get(item_id, 0)})" if slot_key == "potion" else " (Permanent)"
+            canvas.blit(font_small.render(spec["name"] + extra, True, (240, 245, 255)), (tx, slot_rect.y + 26))
+            canvas.blit(font_small.render("Click to unequip", True, (165, 200, 180)), (tx, slot_rect.y + 44))
+        else:
+            canvas.blit(font_small.render(empty_lbl, True, (130, 140, 160)), (slot_rect.x + 14, slot_rect.y + 34))
+
+    # 下方左右兩欄：藥水 vs 永久裝備
+    _draw_section_header(canvas, font_small, rects["slot_potion"].x, panel.y + 142, rects["slot_potion"].w, "POTIONS (CONSUMABLE)")
+    _draw_section_header(canvas, font_small, rects["slot_gear"].x, panel.y + 142, rects["slot_gear"].w, "EQUIPMENT (PERMANENT)")
+
+    if not rects["potions"]:
+        canvas.blit(font_small.render("No potions in bag. Buy some in SHOP!", True, (135, 145, 165)),
+                    (rects["slot_potion"].x + 8, panel.y + 174))
+    for item_id, rect in rects["potions"]:
+        spec = item_map[item_id]
+        is_eq = (eq.get("potion") == item_id)
+        is_hover = rect.collidepoint(mpos)
+        if is_hover:
+            hovered_item = spec
+        bg = (52, 74, 96) if is_eq else ((44, 58, 78) if is_hover else (34, 44, 60))
+        bd = (120, 230, 150) if is_eq else ((255, 220, 110) if is_hover else (80, 95, 120))
+        pygame.draw.rect(canvas, bg, rect, border_radius=6)
+        pygame.draw.rect(canvas, bd, rect, 2 if (is_eq or is_hover) else 1, border_radius=6)
+        icon = _get_shop_icon_scaled(shop_icons, item_id, 24)
+        if icon is not None:
+            canvas.blit(icon, icon.get_rect(midleft=(rect.x + 8, rect.centery)))
+        canvas.blit(font_small.render(f"{spec['name']}  x{inv.get(item_id, 0)}", True, (240, 245, 255)),
+                    (rect.x + 40, rect.y + 11))
+        if is_eq:
+            tag = font_small.render("EQUIPPED", True, (125, 242, 155))
+            canvas.blit(tag, (rect.right - tag.get_width() - 10, rect.y + 11))
+
+    if not rects["gears"]:
+        canvas.blit(font_small.render("No gear owned yet. Buy some in SHOP!", True, (135, 145, 165)),
+                    (rects["slot_gear"].x + 8, panel.y + 174))
+    for item_id, rect in rects["gears"]:
+        spec = item_map[item_id]
+        is_eq = (eq.get("gear") == item_id)
+        is_hover = rect.collidepoint(mpos)
+        if is_hover:
+            hovered_item = spec
+        bg = (52, 74, 96) if is_eq else ((44, 58, 78) if is_hover else (34, 44, 60))
+        bd = (120, 230, 150) if is_eq else ((255, 220, 110) if is_hover else (80, 95, 120))
+        pygame.draw.rect(canvas, bg, rect, border_radius=6)
+        pygame.draw.rect(canvas, bd, rect, 2 if (is_eq or is_hover) else 1, border_radius=6)
+        icon = _get_shop_icon_scaled(shop_icons, item_id, 24)
+        if icon is not None:
+            canvas.blit(icon, icon.get_rect(midleft=(rect.x + 8, rect.centery)))
+        canvas.blit(font_small.render(spec["name"], True, (240, 245, 255)), (rect.x + 40, rect.y + 11))
+        if is_eq:
+            tag = font_small.render("EQUIPPED", True, (125, 242, 155))
+            canvas.blit(tag, (rect.right - tag.get_width() - 10, rect.y + 11))
+
+    # 底部敘述／提示與關閉按鈕
+    desc_box = pygame.Rect(panel.x + 24, panel.bottom - 44, panel.w - 170, 32)
+    pygame.draw.rect(canvas, (20, 26, 38), desc_box, border_radius=6)
+    pygame.draw.rect(canvas, (70, 86, 112), desc_box, 1, border_radius=6)
+    if hovered_item:
+        msg = f"{hovered_item['name']}: {hovered_item['desc']}"
+        col = (255, 230, 140)
+    elif feedback:
+        msg = feedback
+        col = (125, 242, 155)
+    else:
+        msg = "Click an item to equip/unequip. Hover to view details."
+        col = (180, 190, 210)
+    canvas.blit(font_small.render(msg, True, col), (desc_box.x + 10, desc_box.y + 9))
+
+    close_r = rects["close"]
+    pygame.draw.rect(canvas, (46, 76, 112), close_r, border_radius=6)
+    pygame.draw.rect(canvas, (130, 175, 225), close_r, 2, border_radius=6)
+    cs = font_small.render("CLOSE / ESC", True, (235, 245, 255))
+    canvas.blit(cs, cs.get_rect(center=close_r.center))

@@ -118,7 +118,15 @@ def _parse(raw):
         raise ValueError("inventory must be a dict of item_id -> non-negative int")
     data["coins"] = coins
     data["owned_items"] = owned
-    data["inventory"] = inventory
+    data["inventory"] = {k: v for k, v in inventory.items() if v > 0}
+    eq = data.get("equipped", {"potion": None, "gear": None})
+    if not isinstance(eq, dict):
+        raise ValueError("equipped must be an object")
+    for slot in ("potion", "gear"):
+        val = eq.get(slot)
+        if val is not None and not isinstance(val, str):
+            raise ValueError(f"equipped.{slot} must be a string or null")
+    data["equipped"] = {"potion": eq.get("potion"), "gear": eq.get("gear")}
     return data
  
  
@@ -204,6 +212,8 @@ def create_player(name):
         "created_at": _now(),
         "coins": 0,
         "owned_items": [],
+        "inventory": {},
+        "equipped": {"potion": None, "gear": None},
         "matches": [],
     }
     _save(path, data)
@@ -279,8 +289,8 @@ def buy_item(name: str, item_id: str, price: int, consumable: bool = False):
     return data
 
 
-def consume_item(name: str, item_id: str) -> dict[str, int]:
-    """消耗一瓶背包中的消耗品並存檔，回傳更新後的 inventory。"""
+def consume_item(name: str, item_id: str) -> tuple[dict[str, int], dict[str, str | None]]:
+    """消耗一瓶背包中的消耗品並存檔；用完時從背包移除並自動卸下，回傳 (inventory, equipped)。"""
     data = load_player(name)
     if data is None:
         raise PlayerNotFoundError(f"Player not found: {name}")
@@ -288,9 +298,33 @@ def consume_item(name: str, item_id: str) -> dict[str, int]:
     count = inv.get(item_id, 0)
     if count <= 0:
         raise SaveError("Out of stock")
-    inv[item_id] = count - 1
+    if count - 1 <= 0:
+        del inv[item_id]
+    else:
+        inv[item_id] = count - 1
+    eq = data.setdefault("equipped", {"potion": None, "gear": None})
+    if eq.get("potion") == item_id and item_id not in inv:
+        eq["potion"] = None
     _save(_player_path(data["name"]), data)
-    return dict(inv)
+    return dict(inv), dict(eq)
+
+
+def set_equipped(name: str, slot: str, item_id: str | None) -> dict[str, str | None]:
+    """裝備或卸下戰前攜帶的道具（slot 為 'potion' 或 'gear'）。"""
+    if slot not in ("potion", "gear"):
+        raise SaveError(f"Invalid equipment slot: {slot}")
+    data = load_player(name)
+    if data is None:
+        raise PlayerNotFoundError(f"Player not found: {name}")
+    if item_id is not None:
+        if slot == "potion" and data.get("inventory", {}).get(item_id, 0) <= 0:
+            raise SaveError("Potion not in inventory")
+        if slot == "gear" and item_id not in data.get("owned_items", []):
+            raise SaveError("Gear not owned")
+    eq = data.setdefault("equipped", {"potion": None, "gear": None})
+    eq[slot] = item_id
+    _save(_player_path(data["name"]), data)
+    return dict(eq)
  
  
 def _compute_best_times(matches) -> dict[tuple[str, str], float]:
@@ -322,12 +356,22 @@ def get_stats(name):
         raise PlayerNotFoundError(f"Player not found: {name}")
     wins = [m for m in data["matches"] if m["result"] == "win"]
     total = len(data["matches"])
+    owned = list(data.get("owned_items", []))
+    inv = {k: v for k, v in data.get("inventory", {}).items() if v > 0}
+    raw_eq = data.get("equipped", {})
+    eq_potion = raw_eq.get("potion")
+    eq_gear = raw_eq.get("gear")
+    if eq_potion not in inv:
+        eq_potion = None
+    if eq_gear not in owned:
+        eq_gear = None
     return {
         "matches": total,
         "wins": len(wins),
         "losses": total - len(wins),
         "best_times": _compute_best_times(wins),
         "coins": data.get("coins", 0),
-        "owned_items": list(data.get("owned_items", [])),
-        "inventory": dict(data.get("inventory", {})),
+        "owned_items": owned,
+        "inventory": inv,
+        "equipped": {"potion": eq_potion, "gear": eq_gear},
     }

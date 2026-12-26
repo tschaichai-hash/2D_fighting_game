@@ -3,15 +3,14 @@ from typing import Any
 # ===== 畫面 =====
 INTERNAL_WIDTH = 960
 INTERNAL_HEIGHT = 540
-RESOLUTIONS = ((1280, 720), (1600, 900), (1920, 1080))
-DEFAULT_RESOLUTION_INDEX = 0
+WINDOW_WIDTH = 1280
+WINDOW_HEIGHT = 720
 FPS = 60
 GROUND_Y = 440
 COUNTDOWN_SECONDS = 3            # 開戰前倒數秒數（3, 2, 1）
 
 # ===== 顏色 =====
 BACKGROUND_COLOR = (0, 0, 0)
-GROUND_COLOR = (255, 255, 255)
 FIGHTER_COLOR = (255, 0, 0)      # 找不到素材時用來代替角色的色塊
 HITBOX_COLOR = (255, 60, 60)     # 角色判定框（F1）
 ATTACK_BOX_COLOR = (255, 220, 0) # 攻擊判定框（F1）
@@ -258,7 +257,7 @@ SHOP_MERCHANT_FILE = "assets/ui/shop_merchant.png"
 SHOP_SIGN_FILE = "assets/ui/shop_sign.png"
 SHOP_PANEL_FILE = "assets/ui/shop_panel.png"
 SETTINGS_ICON_FILE = "assets/ui/icon_settings.png"
-SHOW_GROUND_LINE = True                  # 白色地板線（除錯用）。遊戲中按 F2 也能開關
+INVENTORY_ICON_FILE = "assets/ui/icon_inventory.png"
 
 # ===== 音效與音樂 =====
 AUDIO_MUSIC_DIR = "assets/audio/music"
@@ -287,20 +286,20 @@ SHOP_MERCHANT_QUOTES: tuple[str, ...] = (
     "Fresh potions, maybe...",
 )
 
-# 商店商品設定（consumable=True 可重複購買，戰鬥中按 4/5/6/7 使用；False 為永久裝備，限購一次）
+# 商店商品設定（consumable=True 可重複購買放入背包，戰前裝備後於戰鬥中按 4 使用；False 為永久裝備，限購一次，戰前裝備後於戰鬥中按 5 查看效果）
 SHOP_POTION_ORDER: tuple[str, ...] = ("potion_red", "potion_blue", "potion_green", "potion_purple")
 SHOP_ITEMS: tuple[dict[str, Any], ...] = (
     {"id": "potion_red",    "name": "Red Potion",    "price": 100,  "consumable": True,  "heal": 20,
-     "desc": "Instantly restores 20 HP. (Key: 4)",
+     "desc": "Consumable: Restores 20 HP. (Equip to Key 4)",
      "icon": "assets/ui/items/potion_red.png"},
     {"id": "potion_blue",   "name": "Blue Potion",   "price": 200,  "consumable": True,  "duration": 10,
-     "desc": "Halves skill CD (excl. basic attack) for 10s. (Key: 5)",
+     "desc": "Consumable: Halves skill CD for 10s. (Equip to Key 4)",
      "icon": "assets/ui/items/potion_blue.png"},
     {"id": "potion_green",  "name": "Green Potion",  "price": 200,  "consumable": True,  "duration": 15,
-     "desc": "Doubles energy regen rate for 15s. (Key: 6)",
+     "desc": "Consumable: Doubles energy regen for 15s. (Equip to Key 4)",
      "icon": "assets/ui/items/potion_green.png"},
     {"id": "potion_purple", "name": "Purple Potion", "price": 250,  "consumable": True,  "duration": 20,
-     "desc": "Triples DoT damage (3x) for 20s. (Key: 7)",
+     "desc": "Consumable: Triples DoT damage (3x) for 20s. (Equip to Key 4)",
      "icon": "assets/ui/items/potion_purple.png"},
     {"id": "sword",         "name": "Dagger",        "price": 1000, "consumable": False,
      "melee_bonus": 5,
