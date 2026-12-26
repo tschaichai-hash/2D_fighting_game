@@ -34,9 +34,7 @@ def main():
         if fullscreen:
             return True
         try:
-            from pygame._sdl2.video import Window
-            win = Window.from_display_module()
-            wx, wy = win.position
+            wx, wy = pygame.display.get_window_position()
             # 視窗標題列跑到螢幕上方外、或左右／下方超出螢幕範圍導致無法拖曳
             if wy < 0 or wx < 0 or wx + rw > dw or wy + rh > dh:
                 return False
