@@ -269,6 +269,12 @@ SFX_VOLUME = 0.75                # 音效音量 (0.0 ~ 1.0)
 COIN_REWARD_FAST = 300           # 50 秒以內打贏 Boss
 COIN_REWARD_MEDIUM = 200         # 50 ~ 200 秒打贏 Boss
 COIN_REWARD_SLOW = 100           # 200 秒以上打贏 Boss
+COIN_DIFFICULTY_MULT: dict[str, float] = {   # 各難度金幣倍率
+    "easy": 1.0,
+    "normal": 1.5,
+    "hard": 2.5,
+    "extreme": 5.0,
+}
 
 # 商人對話框台詞（第一句是剛進商店時的預設台詞，點擊商人或對話框會隨機切換；可自由增刪修改，支援中英文）
 SHOP_MERCHANT_QUOTES: tuple[str, ...] = (

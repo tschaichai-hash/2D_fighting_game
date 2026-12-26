@@ -218,13 +218,16 @@ def load_player(name):
         return None
  
  
-def calc_coin_reward(duration_seconds: float) -> int:
-    """依擊敗 Boss 的速度計算金幣獎勵：50 秒內 300、50~200 秒 200、200 秒以上 100。"""
+def calc_coin_reward(duration_seconds: float, difficulty: str = "") -> int:
+    """依擊敗 Boss 的速度與難度倍率計算金幣獎勵。"""
     if duration_seconds <= 50:
-        return config.COIN_REWARD_FAST
-    if duration_seconds <= 200:
-        return config.COIN_REWARD_MEDIUM
-    return config.COIN_REWARD_SLOW
+        base = config.COIN_REWARD_FAST
+    elif duration_seconds <= 200:
+        base = config.COIN_REWARD_MEDIUM
+    else:
+        base = config.COIN_REWARD_SLOW
+    mult = config.COIN_DIFFICULTY_MULT.get(difficulty, 1.0)
+    return int(round(base * mult))
 
 
 def add_match(name, *, result, boss, difficulty, player_health, boss_health, enraged, duration_seconds):
@@ -244,7 +247,7 @@ def add_match(name, *, result, boss, difficulty, player_health, boss_health, enr
     }
     _check_match(match)
     match["duration_seconds"] = round(duration_seconds, 2)
-    earned = calc_coin_reward(duration_seconds) if result == "win" else 0
+    earned = calc_coin_reward(duration_seconds, difficulty) if result == "win" else 0
     match["coins_earned"] = earned
     data = load_player(name)
     if data is None:
