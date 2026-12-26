@@ -78,11 +78,15 @@ def load_animation(path, char_key="soldier", expected_frames=None, tint=None, sc
     return right, left
 
 
-def load_all_animations(char_key="soldier", tint=None):
-    """回傳 { 動作名稱: {"right": [...], "left": [...], "enrage_right": [...], "enrage_left": [...], ...} }"""
+def load_all_animations(char_key="soldier", tint=None, include_enrage=None):
+    """回傳 { 動作名稱: {"right": [...], "left": [...], ...} }。
+    include_enrage=None 時，僅為非玩家的 Boss 角色預載狂暴 2 倍與閃爍動畫，節省記憶體。
+    """
     cfg = _get_char_config(char_key)
     char_dir = cfg["dir"]
     animations_cfg = cfg["animations"]
+    if include_enrage is None:
+        include_enrage = (char_key != "soldier")
 
     animations = {}
     for name, info in animations_cfg.items():
@@ -94,23 +98,25 @@ def load_all_animations(char_key="soldier", tint=None):
             tint=tint,
             scale_mult=1,
         )
-        enrage_right, enrage_left = load_animation(
-            path,
-            char_key=char_key,
-            expected_frames=info.get("frames"),
-            tint=tint,
-            scale_mult=config.ENRAGE_SCALE_MULT,
-        )
-        animations[name] = {
+        entry = {
             "right": right,
             "left": left,
-            "enrage_right": enrage_right,
-            "enrage_left": enrage_left,
-            "enrage_flash_right": _tint_frames(enrage_right, config.ENRAGE_TINT_COLOR),
-            "enrage_flash_left": _tint_frames(enrage_left, config.ENRAGE_TINT_COLOR),
             "hold": info["hold"],
             "loop": info.get("loop", True),
         }
+        if include_enrage:
+            enrage_right, enrage_left = load_animation(
+                path,
+                char_key=char_key,
+                expected_frames=info.get("frames"),
+                tint=tint,
+                scale_mult=config.ENRAGE_SCALE_MULT,
+            )
+            entry["enrage_right"] = enrage_right
+            entry["enrage_left"] = enrage_left
+            entry["enrage_flash_right"] = _tint_frames(enrage_right, config.ENRAGE_TINT_COLOR)
+            entry["enrage_flash_left"] = _tint_frames(enrage_left, config.ENRAGE_TINT_COLOR)
+        animations[name] = entry
     return animations
 
 

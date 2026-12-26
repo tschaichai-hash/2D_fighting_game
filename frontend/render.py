@@ -296,7 +296,7 @@ def draw_hud(canvas, font, state, skill_labels, shop_icons=None, inventory=None)
 
         if i != state.ai_index:
             count = len(cfg["skill_order"])
-            boxes_w = count * 52 + max(0, count - 1) * 8
+            boxes_w = count * 68 + max(0, count - 1) * 8
             row_labels = skill_labels[i] if i < len(skill_labels) else tuple(str(n + 1) for n in range(count))
             skill_x = x + BAR_W - boxes_w if right else x
             _draw_skill_boxes(canvas, font, f, skill_x, 88, row_labels)

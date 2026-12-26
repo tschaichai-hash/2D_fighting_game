@@ -1,8 +1,11 @@
 """音樂與音效管理。所有 pygame.mixer 操作都集中在這裡，沒有音訊裝置時自動靜音降級。"""
 import os
+import sys
 import pygame
 import config
 from core.chars import char_of
+
+BASE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 BGM_FILES = {
@@ -67,7 +70,7 @@ class AudioManager:
             return
 
         for name, filename in SFX_FILES.items():
-            path = os.path.join(config.AUDIO_SFX_DIR, filename)
+            path = os.path.join(BASE_DIR, config.AUDIO_SFX_DIR, filename)
             if os.path.exists(path):
                 try:
                     sound = pygame.mixer.Sound(path)
@@ -82,7 +85,7 @@ class AudioManager:
         filename = BGM_FILES.get(name)
         if not filename:
             return
-        path = os.path.join(config.AUDIO_MUSIC_DIR, filename)
+        path = os.path.join(BASE_DIR, config.AUDIO_MUSIC_DIR, filename)
         if not os.path.exists(path):
             return
         try:
@@ -130,11 +133,21 @@ class AudioManager:
         for prev_f, curr_f in zip(prev_state.fighters, curr_state.fighters):
             c = char_of(curr_f)
 
-            # 1. 近戰施放招式
+            # 1. 近戰施放招式 / 遠程放出飛行道具
             if curr_f.action != prev_f.action and curr_f.action in c["skills"]:
                 sfx_name = SKILL_CAST_SFX.get((curr_f.character, curr_f.action))
                 if sfx_name:
                     self.play_sfx(sfx_name)
+
+            spec = c["skills"].get(curr_f.action)
+            if spec and spec["type"] == "ranged":
+                release = spec["release_frame"] * c["animations"][curr_f.action]["hold"]
+                if curr_f.action_frame == release and (
+                    curr_f.action != prev_f.action or curr_f.action_frame != prev_f.action_frame
+                ):
+                    sfx_name = PROJECTILE_RELEASE_SFX.get((curr_f.character, curr_f.action))
+                    if sfx_name:
+                        self.play_sfx(sfx_name)
 
             # 2. 跳躍
             if curr_f.action == "jump" and prev_f.action != "jump" and curr_f.vy < 0:
@@ -162,15 +175,7 @@ class AudioManager:
                 dmg = prev_f.health - curr_f.health
                 self.play_sfx("hit_heavy" if dmg >= 12 else "hit_light")
 
-        # 6. 遠程招式放出飛行道具（例如弓箭、Boss 衝擊波 / 斬擊波）
-        if len(curr_state.projectiles) > len(prev_state.projectiles):
-            for proj in curr_state.projectiles[len(prev_state.projectiles):]:
-                owner_char = curr_state.fighters[proj.owner].character
-                sfx_name = PROJECTILE_RELEASE_SFX.get((owner_char, proj.skill))
-                if sfx_name:
-                    self.play_sfx(sfx_name)
-
-        # 7. Boss 狂暴
+        # 6. Boss 狂暴
         boss_idx = curr_state.ai_index
         prev_boss, curr_boss = prev_state.fighters[boss_idx], curr_state.fighters[boss_idx]
 
