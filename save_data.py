@@ -10,6 +10,7 @@
 名字不分大小寫："Leo" 和 "leo" 是同一位玩家。
 每次存檔都會多寫一份 .bak 備份；主檔損壞時自動用備份還原，壞掉的檔案改名成 .corrupt-時間 保留下來。
 """
+import sys
 import hashlib
 import json
 import os
@@ -18,7 +19,8 @@ from datetime import datetime
 from pathlib import Path
 import config
  
-SAVE_DIR = Path(__file__).resolve().parent / "saves"   # 跟著程式走，和從哪個資料夾執行無關
+BASE_DIR = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+SAVE_DIR = BASE_DIR / "saves"
 SAVE_VERSION = 1
 MAX_NAME_LENGTH = 12
 RESULTS = ("win", "loss")

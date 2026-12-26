@@ -1,10 +1,12 @@
 """玩家本機設定檔讀寫（音量、靜音、解析度、全螢幕、自訂按鍵）。"""
+import sys
 import json
 from pathlib import Path
 import pygame
 import config
 
-SETTINGS_FILE = Path(__file__).resolve().parent / "settings.json"
+BASE_DIR = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+SETTINGS_FILE = BASE_DIR / "settings.json"
 
 CONTROL_ACTIONS: tuple[tuple[str, str, int], ...] = (
     ("left",       "Move Left",   pygame.K_a),

@@ -6,6 +6,7 @@ import settings
 from core import step
 from core.chars import char_of, hitbox_size, size_mult
 from frontend import keyboard
+from frontend.assets import resource_path
 
 BAR_W = 360
 HP_COLOR = (70, 200, 90)
@@ -69,7 +70,7 @@ def _get_projectile_frames(cfg):
     if key in _PROJECTILE_CACHE:
         return _PROJECTILE_CACHE[key]
     try:
-        sheet = pygame.image.load(path).convert_alpha()
+        sheet = pygame.image.load(resource_path(path)).convert_alpha()
     except (pygame.error, FileNotFoundError):
         return None
     fw, fh = cfg.get("frame_size", (sheet.get_height(), sheet.get_height()))

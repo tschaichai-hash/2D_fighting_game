@@ -18,3 +18,7 @@ Thumbs.db
 .env
 saves/
 settings.json
+
+build/
+dist/
+*.spec
