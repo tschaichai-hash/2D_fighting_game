@@ -16,6 +16,7 @@ import os
 import unicodedata
 from datetime import datetime
 from pathlib import Path
+import config
  
 SAVE_DIR = Path(__file__).resolve().parent / "saves"   # 跟著程式走，和從哪個資料夾執行無關
 SAVE_VERSION = 1
@@ -103,6 +104,14 @@ def _parse(raw):
         raise ValueError("matches must be a list")
     for m in data["matches"]:
         _check_match(m)
+    coins = data.get("coins", 0)
+    if not isinstance(coins, int) or isinstance(coins, bool) or coins < 0:
+        raise ValueError("coins must be an integer >= 0")
+    owned = data.get("owned_items", [])
+    if not isinstance(owned, list) or not all(isinstance(x, str) for x in owned):
+        raise ValueError("owned_items must be a list of strings")
+    data["coins"] = coins
+    data["owned_items"] = owned
     return data
  
  
@@ -182,7 +191,14 @@ def create_player(name):
     path = _player_path(name)
     if _load(path) is not None:
         raise PlayerExistsError("This name is already taken")
-    data = {"version": SAVE_VERSION, "name": name, "created_at": _now(), "matches": []}
+    data = {
+        "version": SAVE_VERSION,
+        "name": name,
+        "created_at": _now(),
+        "coins": 0,
+        "owned_items": [],
+        "matches": [],
+    }
     _save(path, data)
     return data
  
@@ -195,6 +211,15 @@ def load_player(name):
         return None
  
  
+def calc_coin_reward(duration_seconds: float) -> int:
+    """依擊敗 Boss 的速度計算金幣獎勵：50 秒內 300、50~200 秒 200、200 秒以上 100。"""
+    if duration_seconds <= 50:
+        return config.COIN_REWARD_FAST
+    if duration_seconds <= 200:
+        return config.COIN_REWARD_MEDIUM
+    return config.COIN_REWARD_SLOW
+
+
 def add_match(name, *, result, boss, difficulty, player_health, boss_health, enraged, duration_seconds):
     """新增一場對戰並立刻存檔，回傳這筆紀錄。
     result：玩家的結果，"win" 或 "loss"。boss / difficulty：config 裡的代號，例如 "demon"、"normal"。
@@ -212,12 +237,32 @@ def add_match(name, *, result, boss, difficulty, player_health, boss_health, enr
     }
     _check_match(match)
     match["duration_seconds"] = round(duration_seconds, 2)
+    earned = calc_coin_reward(duration_seconds) if result == "win" else 0
+    match["coins_earned"] = earned
     data = load_player(name)
     if data is None:
         raise PlayerNotFoundError(f"Player not found: {name}")
+    data["coins"] = data.get("coins", 0) + earned
     data["matches"].append(match)
     _save(_player_path(data["name"]), data)
     return match
+
+
+def buy_item(name: str, item_id: str, price: int):
+    """使用金幣購買商品並存檔。金幣不足或已擁有時丟 SaveError。"""
+    data = load_player(name)
+    if data is None:
+        raise PlayerNotFoundError(f"Player not found: {name}")
+    owned = data.setdefault("owned_items", [])
+    if item_id in owned:
+        raise SaveError("Already owned")
+    coins = data.get("coins", 0)
+    if coins < price:
+        raise SaveError("Not enough coins")
+    data["coins"] = coins - price
+    owned.append(item_id)
+    _save(_player_path(data["name"]), data)
+    return data
  
  
 def get_best_times(name) -> dict[tuple[str, str], float]:
@@ -251,4 +296,11 @@ def get_stats(name):
         if key not in best or dur < best[key]:
             best[key] = dur
     total = len(data["matches"])
-    return {"matches": total, "wins": len(wins), "losses": total - len(wins), "best_times": best}
+    return {
+        "matches": total,
+        "wins": len(wins),
+        "losses": total - len(wins),
+        "best_times": best,
+        "coins": data.get("coins", 0),
+        "owned_items": list(data.get("owned_items", [])),
+    }

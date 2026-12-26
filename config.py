@@ -223,9 +223,9 @@ DEFAULT_BOSS = "boss"
 # 一關 = 一隻 Boss，每關都有 DIFFICULTY_ORDER 的四個難度；打贏一個難度就解鎖同一關的下一個難度。
 # 三個關卡一開始全部開放。boss 填 None = 還沒做好，關卡畫面顯示成上鎖的 COMING SOON。
 STAGES: tuple[dict[str, Any], ...] = (
-    {"name": "STAGE 1", "boss": "boss"},     # Blood Monster
-    {"name": "STAGE 2", "boss": "demon"},    # Demon
-    {"name": "STAGE 3", "boss": "skeleton"}, # Skeleton Knight
+    {"name": "STAGE 1", "boss": "boss",     "bg": "bg_stage1.png"},  # Blood Monster（荒漠）
+    {"name": "STAGE 2", "boss": "demon",    "bg": "bg_stage2.jpg"},  # Demon（瀑布木台）
+    {"name": "STAGE 3", "boss": "skeleton", "bg": "bg_stage3.jpg"},  # Skeleton Knight（大樹石陣）
 )
 
 # =====================================================================
@@ -285,6 +285,15 @@ AUDIO_MUSIC_DIR = "assets/audio/music"
 AUDIO_SFX_DIR = "assets/audio/sfx"
 BGM_VOLUME = 0.45                # 背景音樂音量 (0.0 ~ 1.0)
 SFX_VOLUME = 0.75                # 音效音量 (0.0 ~ 1.0)
+
+# ===== 商店與金幣獎勵 =====
+COIN_REWARD_FAST = 300           # 50 秒以內打贏 Boss
+COIN_REWARD_MEDIUM = 200         # 50 ~ 200 秒打贏 Boss
+COIN_REWARD_SLOW = 100           # 200 秒以上打贏 Boss
+
+# 預設六個商品欄位（2 排 x 3 欄），目前先預留空位，之後可直接加進商品設定：
+# {"id": "item_id", "name": "Item Name", "price": 150, "desc": "Effect", "icon": "sword", "color": (220, 230, 245)}
+SHOP_ITEMS: tuple[dict[str, Any], ...] = ()
 
 # ===== 除錯 =====
 DEBUG_INPUT = False              # True：輸入改變時在終端機印出二進位

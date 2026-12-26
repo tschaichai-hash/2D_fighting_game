@@ -418,8 +418,27 @@ def get_menu_option_rects():
 
 
 def get_player_bar_rect():
-    """選單上方玩家資訊列的點擊範圍（點擊可切換／新增玩家）。"""
-    return pygame.Rect((config.INTERNAL_WIDTH - 480) // 2, 10, 480, 34)
+    """左上角玩家資訊卡的點擊範圍（點擊可切換／新增玩家）。"""
+    return pygame.Rect(12, 10, 246, 48)
+
+
+def get_shop_hut_rect():
+    """大地圖下方 SHOP 小屋與標籤的點擊範圍。"""
+    return pygame.Rect(495, 355, 115, 122)
+
+
+def get_shop_item_rects():
+    """商店介面 6 個商品格（2 排 x 3 欄）的 pygame.Rect 串列。"""
+    slot_w, slot_h, gap_x, gap_y = 216, 124, 18, 14
+    total_w = 3 * slot_w + 2 * gap_x
+    x0 = (config.INTERNAL_WIDTH - total_w) // 2
+    y0 = 164
+    rects = []
+    for i in range(6):
+        col = i % 3
+        row = i // 3
+        rects.append(pygame.Rect(x0 + col * (slot_w + gap_x), y0 + row * (slot_h + gap_y), slot_w, slot_h))
+    return rects
 
 
 def get_player_option_rects(players):
@@ -438,20 +457,28 @@ def _dim_overlay(canvas, alpha=205):
     canvas.blit(overlay, (0, 0))
 
 
-def _draw_player_bar(canvas, font_small, player_name, wins=None, losses=None):
-    """頂端玩家資訊列（點擊或按 P 切換／新增玩家）。"""
+def _draw_player_bar(canvas, font_small, player_name, wins=None, losses=None, coins=None):
+    """左上角精簡玩家資訊卡（點擊或按 P 切換／新增玩家）。"""
     bar_rect = get_player_bar_rect()
-    pygame.draw.rect(canvas, (30, 34, 48), bar_rect, border_radius=8)
+    bar_surf = pygame.Surface(bar_rect.size, pygame.SRCALPHA)
+    bar_surf.fill((20, 24, 36, 205))
+    canvas.blit(bar_surf, bar_rect.topleft)
     pygame.draw.rect(canvas, (95, 115, 155), bar_rect, 1, border_radius=8)
-    p_label = f"PLAYER: {player_name}" if player_name else "PLAYER: (None)"
+
+    p_label = player_name if player_name else "(None)"
     p_surf = font_small.render(p_label, True, (130, 225, 255))
-    canvas.blit(p_surf, (bar_rect.x + 12, bar_rect.y + 9))
+    canvas.blit(p_surf, (bar_rect.x + 10, bar_rect.y + 6))
+
+    switch_surf = font_small.render("[P: Switch]", True, (180, 185, 205))
+    canvas.blit(switch_surf, (bar_rect.right - switch_surf.get_width() - 10, bar_rect.y + 6))
+
     if wins is not None:
-        stat_str = f"W:{wins}  L:{losses}   [P: Switch]"
-    else:
-        stat_str = "[P: Switch]"
-    stat_surf = font_small.render(stat_str, True, (205, 210, 225))
-    canvas.blit(stat_surf, (bar_rect.right - stat_surf.get_width() - 12, bar_rect.y + 9))
+        wl_surf = font_small.render(f"W:{wins}  L:{losses}", True, (205, 210, 225))
+        canvas.blit(wl_surf, (bar_rect.x + 10, bar_rect.y + 26))
+
+    if coins is not None:
+        coin_surf = font_small.render(f"{coins} G", True, (255, 225, 90))
+        canvas.blit(coin_surf, (bar_rect.right - coin_surf.get_width() - 10, bar_rect.y + 26))
 
 
 def _boss_display_name(boss_name):
@@ -507,21 +534,11 @@ def _draw_lock(canvas, center, color):
 
 
 def draw_stage_menu(canvas, font_title, font_option, font_small, selected_index, player_name,
-                    wins, losses, best_times, boss_previews):
+                    wins, losses, best_times, boss_previews, coins=None):
     """闖關模式的大地圖關卡選擇畫面：將三隻 Boss 放置在背景的三個區塊平台上。"""
-    _draw_player_bar(canvas, font_small, player_name, wins, losses)
+    _draw_player_bar(canvas, font_small, player_name, wins, losses, coins=coins)
     cx = config.INTERNAL_WIDTH // 2
     ticks = pygame.time.get_ticks()
-
-    # 頂端標題橫幅（半透明深底，確保在大地圖上清晰可讀）
-    header_rect = pygame.Rect(0, 0, 290, 34)
-    header_rect.midtop = (cx, 50)
-    header_surf = pygame.Surface(header_rect.size, pygame.SRCALPHA)
-    header_surf.fill((16, 18, 28, 175))
-    canvas.blit(header_surf, header_rect.topleft)
-    pygame.draw.rect(canvas, (110, 120, 145), header_rect, 1, border_radius=8)
-    title_surf = font_option.render("WORLD MAP - SELECT STAGE", True, (255, 225, 100))
-    canvas.blit(title_surf, title_surf.get_rect(center=header_rect.center))
 
     for i, (stage, rect) in enumerate(zip(config.STAGES, get_stage_card_rects())):
         boss = stage.get("boss")
@@ -594,23 +611,35 @@ def draw_stage_menu(canvas, font_title, font_option, font_small, selected_index,
             cnt_surf = font_small.render(f"{n}/{len(cleared)}", True, cnt_col)
             canvas.blit(cnt_surf, (dx + total + 6, plate.y + 26))
 
+    # 地圖下方 SHOP 小屋的可點擊標籤（滑鼠懸停會高亮）
+    hut = get_shop_hut_rect()
+    shop_hovered = hut.collidepoint(pygame.mouse.get_pos())
+    shop_badge = pygame.Rect(0, 0, 82, 24)
+    shop_badge.midbottom = (hut.centerx, hut.bottom - 2)
+    badge_surf = pygame.Surface(shop_badge.size, pygame.SRCALPHA)
+    badge_surf.fill((60, 44, 18, 235) if shop_hovered else (32, 24, 14, 210))
+    canvas.blit(badge_surf, shop_badge.topleft)
+    pygame.draw.rect(canvas, (255, 240, 140) if shop_hovered else (255, 215, 90), shop_badge, 2, border_radius=6)
+    shop_txt = font_small.render("SHOP", True, (255, 245, 160) if shop_hovered else (255, 225, 100))
+    canvas.blit(shop_txt, shop_txt.get_rect(center=shop_badge.center))
+
     # 底部操作提示條
-    hint_rect = pygame.Rect(0, 0, 560, 26)
+    hint_rect = pygame.Rect(0, 0, 620, 26)
     hint_rect.midbottom = (cx, config.INTERNAL_HEIGHT - 8)
     hint_bg = pygame.Surface(hint_rect.size, pygame.SRCALPHA)
     hint_bg.fill((16, 18, 28, 175))
     canvas.blit(hint_bg, hint_rect.topleft)
-    hint = font_small.render("A/D or Left/Right: Select   |   Enter/Space or Click: Enter   |   ESC: Quit",
+    hint = font_small.render("A/D: Stage  |  Enter/Click: Enter  |  Click SHOP: Store  |  ESC: Quit",
                              True, (220, 225, 235))
     canvas.blit(hint, hint.get_rect(center=hint_rect.center))
 
 
 # ---------------------------------------------------------------- 難度選擇（某一關內）
 def draw_difficulty_menu(canvas, font_title, font_option, font_small, selected_index, stage_index,
-                         unlocked_count, best_times, player_name=None, wins=None, losses=None):
+                         unlocked_count, best_times, player_name=None, wins=None, losses=None, coins=None):
     """某一關的難度選單。前 unlocked_count 個難度可以玩，其餘顯示 LOCKED。"""
     _dim_overlay(canvas, 135)
-    _draw_player_bar(canvas, font_small, player_name, wins, losses)
+    _draw_player_bar(canvas, font_small, player_name, wins, losses, coins=coins)
     cx = config.INTERNAL_WIDTH // 2
     stage = config.STAGES[stage_index]
     boss = stage.get("boss")
@@ -675,6 +704,110 @@ def draw_difficulty_menu(canvas, font_title, font_option, font_small, selected_i
                      ("Enter/Space or Click: Start   |   ESC: Back to stages", 12)):
         hint_surf = font_small.render(line, True, (170, 175, 190))
         canvas.blit(hint_surf, hint_surf.get_rect(center=(cx, panel_rect.bottom - dy)))
+
+
+# ---------------------------------------------------------------- 商店介面（6 個商品格）
+def _draw_shop_icon(canvas, icon_type, cx, cy, color):
+    """繪製商店商品的簡潔像素風圖示。"""
+    if icon_type == "sword":
+        pygame.draw.line(canvas, color, (cx - 12, cy + 12), (cx + 12, cy - 12), 4)
+        pygame.draw.line(canvas, (180, 135, 80), (cx - 10, cy + 4), (cx - 2, cy + 12), 3)
+    elif icon_type == "shield":
+        pts = [(cx, cy - 14), (cx + 12, cy - 8), (cx + 10, cy + 6), (cx, cy + 14), (cx - 10, cy + 6), (cx - 12, cy - 8)]
+        pygame.draw.polygon(canvas, color, pts)
+        pygame.draw.polygon(canvas, (255, 255, 255), pts, 2)
+    elif icon_type == "potion":
+        pygame.draw.rect(canvas, (210, 235, 245), (cx - 5, cy - 13, 10, 5))
+        pygame.draw.circle(canvas, color, (cx, cy + 3), 11)
+        pygame.draw.circle(canvas, (230, 255, 240), (cx, cy + 3), 11, 2)
+    elif icon_type == "boots":
+        pygame.draw.rect(canvas, color, (cx - 8, cy - 12, 10, 18), border_radius=2)
+        pygame.draw.rect(canvas, color, (cx - 8, cy + 2, 18, 9), border_radius=2)
+    elif icon_type == "gem":
+        pts = [(cx, cy - 14), (cx + 11, cy), (cx, cy + 14), (cx - 11, cy)]
+        pygame.draw.polygon(canvas, color, pts)
+        pygame.draw.polygon(canvas, (230, 250, 255), pts, 2)
+    elif icon_type == "crown":
+        pts = [(cx - 13, cy + 8), (cx - 13, cy - 6), (cx - 6, cy + 1), (cx, cy - 10),
+               (cx + 6, cy + 1), (cx + 13, cy - 6), (cx + 13, cy + 8)]
+        pygame.draw.polygon(canvas, color, pts)
+        pygame.draw.rect(canvas, (200, 150, 40), (cx - 13, cy + 7, 26, 4))
+
+
+def draw_shop_menu(canvas, font_title, font_option, font_small, selected_index,
+                   player_name, coins, owned_items, feedback="", feedback_ok=True):
+    """繪製預設 6 個商品格的商店介面，使用金幣購買。"""
+    _dim_overlay(canvas, 145)
+    _draw_player_bar(canvas, font_small, player_name, coins=coins)
+    cx = config.INTERNAL_WIDTH // 2
+
+    panel_rect = pygame.Rect(0, 0, 740, 438)
+    panel_rect.center = (cx, config.INTERNAL_HEIGHT // 2 + 24)
+    pygame.draw.rect(canvas, (24, 26, 36), panel_rect, border_radius=12)
+    pygame.draw.rect(canvas, (255, 215, 90), panel_rect, 2, border_radius=12)
+
+    title_surf = font_title.render("ITEM SHOP", True, (255, 225, 100))
+    canvas.blit(title_surf, (panel_rect.x + 28, panel_rect.top + 18))
+
+    coin_badge = pygame.Rect(panel_rect.right - 190, panel_rect.top + 20, 162, 34)
+    pygame.draw.rect(canvas, (40, 34, 20), coin_badge, border_radius=8)
+    pygame.draw.rect(canvas, (255, 215, 90), coin_badge, 1, border_radius=8)
+    coin_surf = font_option.render(f"{coins} G", True, (255, 225, 90))
+    canvas.blit(coin_surf, coin_surf.get_rect(center=coin_badge.center))
+
+    sub_surf = font_small.render("Defeat Bosses faster to earn more coins (<=50s: 300G | 50-200s: 200G | >200s: 100G)",
+                                 True, (185, 190, 205))
+    canvas.blit(sub_surf, (panel_rect.x + 28, panel_rect.top + 62))
+
+    owned_set = set(owned_items or ())
+    rects = get_shop_item_rects()
+    for i, rect in enumerate(rects):
+        item = config.SHOP_ITEMS[i] if i < len(config.SHOP_ITEMS) else None
+        is_selected = (i == selected_index)
+
+        if item is None:
+            bg = (38, 42, 56) if is_selected else (28, 30, 38)
+            border = (255, 225, 100) if is_selected else (65, 70, 85)
+            pygame.draw.rect(canvas, bg, rect, border_radius=10)
+            pygame.draw.rect(canvas, border, rect, 3 if is_selected else 1, border_radius=10)
+            slot_surf = font_small.render(f"SLOT {i + 1}", True, (150, 155, 175) if is_selected else (105, 110, 125))
+            canvas.blit(slot_surf, slot_surf.get_rect(center=(rect.centerx, rect.centery - 10)))
+            empty_surf = font_small.render("EMPTY", True, (125, 130, 145))
+            canvas.blit(empty_surf, empty_surf.get_rect(center=(rect.centerx, rect.centery + 12)))
+            continue
+
+        is_owned = item["id"] in owned_set
+        affordable = coins >= item["price"]
+        bg = (46, 54, 76) if is_selected else (32, 36, 48)
+        border = (255, 225, 100) if is_selected else ((95, 210, 130) if is_owned else (75, 80, 98))
+        pygame.draw.rect(canvas, bg, rect, border_radius=10)
+        pygame.draw.rect(canvas, border, rect, 3 if is_selected else 1, border_radius=10)
+
+        _draw_shop_icon(canvas, item.get("icon", "gem"), rect.centerx, rect.y + 28, item.get("color", (220, 220, 235)))
+
+        name_surf = font_option.render(item["name"], True, (240, 244, 255))
+        canvas.blit(name_surf, name_surf.get_rect(center=(rect.centerx, rect.y + 60)))
+
+        desc_surf = font_small.render(item["desc"], True, (175, 182, 200))
+        canvas.blit(desc_surf, desc_surf.get_rect(center=(rect.centerx, rect.y + 82)))
+
+        if is_owned:
+            tag_text, tag_col = "OWNED", (115, 240, 145)
+        elif affordable:
+            tag_text, tag_col = f"{item['price']} G", (255, 225, 90)
+        else:
+            tag_text, tag_col = f"{item['price']} G", (235, 100, 100)
+        tag_surf = font_small.render(tag_text, True, tag_col)
+        canvas.blit(tag_surf, tag_surf.get_rect(center=(rect.centerx, rect.y + 106)))
+
+    if feedback:
+        fb_col = (115, 240, 145) if feedback_ok else (255, 110, 110)
+        fb_surf = font_small.render(feedback, True, fb_col)
+        canvas.blit(fb_surf, fb_surf.get_rect(center=(cx, panel_rect.bottom - 38)))
+
+    hint_surf = font_small.render("WASD / Arrows: Select   |   Enter / Space / Click: Buy   |   ESC: Back",
+                                  True, (170, 175, 190))
+    canvas.blit(hint_surf, hint_surf.get_rect(center=(cx, panel_rect.bottom - 16)))
 
 
 def draw_player_menu(canvas, font_title, font_option, font_small, players, current_player,

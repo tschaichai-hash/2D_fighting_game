@@ -10,6 +10,7 @@ ORDER = config.DIFFICULTY_ORDER
 SCREEN_PLAYER = "player"
 SCREEN_STAGE = "stage"
 SCREEN_DIFFICULTY = "difficulty"
+SCREEN_SHOP = "shop"
 SCREEN_BATTLE = "battle"
 
 
@@ -29,7 +30,10 @@ def main():
         return sprites[name]
 
     shield_frames = assets.load_shield()
-    background = assets.load_background()
+    stage_backgrounds = {
+        s.get("bg", config.BACKGROUND_FILE): assets.load_background(s.get("bg", config.BACKGROUND_FILE))
+        for s in config.STAGES
+    }
     menu_background = assets.load_background(config.MENU_BACKGROUND_FILE)
     sfx = audio.AudioManager()
     sfx.play_bgm("menu")
@@ -65,9 +69,14 @@ def main():
     players = save_data.list_players()
     current_player = players[0] if players else None
     wins = losses = None
+    coins = 0
+    owned_items: list[str] = []
     best_times: dict[tuple[str, str], float] = {}
     player_input_text = ""
     player_error = ""
+    shop_index = 0
+    shop_feedback = ""
+    shop_feedback_ok = True
     screen = SCREEN_STAGE if current_player else SCREEN_PLAYER
     if screen == SCREEN_PLAYER:
         pygame.key.start_text_input()
@@ -85,17 +94,43 @@ def main():
 
     # ------------------------------------------------------------ 存檔 / 進度
     def refresh_player():
-        nonlocal wins, losses, best_times
+        nonlocal wins, losses, coins, owned_items, best_times
         wins = losses = None
+        coins = 0
+        owned_items = []
         best_times = {}
         if current_player is None:
             return
         try:
             stats = save_data.get_stats(current_player)
             wins, losses = stats["wins"], stats["losses"]
+            coins = stats["coins"]
+            owned_items = stats["owned_items"]
             best_times = save_data.get_best_times(current_player)
         except save_data.SaveError:
             pass
+
+    def open_shop():
+        nonlocal screen, shop_feedback
+        screen = SCREEN_SHOP
+        shop_feedback = ""
+        sfx.play_sfx("menu_confirm")
+
+    def buy_selected_item(idx):
+        nonlocal shop_feedback, shop_feedback_ok
+        if current_player is None or not (0 <= idx < len(config.SHOP_ITEMS)):
+            return
+        item = config.SHOP_ITEMS[idx]
+        try:
+            save_data.buy_item(current_player, item["id"], item["price"])
+            refresh_player()
+            shop_feedback = f"Purchased {item['name']}!"
+            shop_feedback_ok = True
+            sfx.play_sfx("potion")
+        except save_data.SaveError as e:
+            shop_feedback = str(e)
+            shop_feedback_ok = False
+            sfx.play_sfx("menu_move")
 
     def unlocked_count(boss):
         """這一關解鎖了幾個難度：EASY 一定開放，打贏前一個難度才開放下一個。"""
@@ -199,8 +234,9 @@ def main():
             prev_best = best_times.get((boss_name, difficulty))
             was_unlocked = unlocked_count(boss_name)
             was_all_cleared = all((boss_name, d) in best_times for d in ORDER)
+            earned = 0
             try:
-                save_data.add_match(
+                match_record = save_data.add_match(
                     current_player,
                     result=result,
                     boss=boss_name,
@@ -210,12 +246,16 @@ def main():
                     enraged=boss.enraged,
                     duration_seconds=duration_sec,
                 )
+                raw_earned = match_record.get("coins_earned", 0)
+                earned = raw_earned if isinstance(raw_earned, int) and not isinstance(raw_earned, bool) else 0
                 players = save_data.list_players()
             except save_data.SaveError:
                 pass
             refresh_player()
 
             if result == "win":
+                if earned > 0:
+                    parts.append(f"+{earned} G")
                 if prev_best is None or duration_sec < prev_best:
                     parts.append("NEW BEST!")
                 now_unlocked = unlocked_count(boss_name)
@@ -293,11 +333,50 @@ def main():
                 elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                     if render.get_player_bar_rect().collidepoint(event.pos):
                         open_player_menu()
+                    elif render.get_shop_hut_rect().collidepoint(event.pos):
+                        open_shop()
                     else:
                         for i, rect in enumerate(render.get_stage_card_rects()):
                             if rect.collidepoint(event.pos):
                                 stage_cursor = i
                                 enter_stage(i)
+                                break
+
+            # ---- 商店畫面
+            elif screen == SCREEN_SHOP:
+                if event.type == pygame.KEYDOWN:
+                    if event.key in (pygame.K_ESCAPE, pygame.K_BACKSPACE):
+                        screen = SCREEN_STAGE
+                        sfx.play_sfx("menu_move")
+                    elif event.key == pygame.K_p:
+                        open_player_menu()
+                    elif event.key in (pygame.K_LEFT, pygame.K_a):
+                        shop_index = (shop_index - 1) % 6
+                        sfx.play_sfx("menu_move")
+                    elif event.key in (pygame.K_RIGHT, pygame.K_d):
+                        shop_index = (shop_index + 1) % 6
+                        sfx.play_sfx("menu_move")
+                    elif event.key in (pygame.K_UP, pygame.K_w):
+                        shop_index = (shop_index - 3) % 6
+                        sfx.play_sfx("menu_move")
+                    elif event.key in (pygame.K_DOWN, pygame.K_s):
+                        shop_index = (shop_index + 3) % 6
+                        sfx.play_sfx("menu_move")
+                    elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                        buy_selected_item(shop_index)
+                elif event.type == pygame.MOUSEMOTION:
+                    for i, rect in enumerate(render.get_shop_item_rects()):
+                        if rect.collidepoint(event.pos):
+                            shop_index = i
+                            break
+                elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    if render.get_player_bar_rect().collidepoint(event.pos):
+                        open_player_menu()
+                    else:
+                        for i, rect in enumerate(render.get_shop_item_rects()):
+                            if rect.collidepoint(event.pos):
+                                shop_index = i
+                                buy_selected_item(i)
                                 break
 
             # ---- 難度選擇畫面（某一關內）
@@ -410,7 +489,8 @@ def main():
 
         # 3. 繪圖（只讀狀態，不改狀態）
         if screen == SCREEN_BATTLE:
-            render.draw_background(canvas, background)
+            bg_file = config.STAGES[stage_index].get("bg", config.BACKGROUND_FILE)
+            render.draw_background(canvas, stage_backgrounds.get(bg_file, menu_background))
             if show_ground_line:
                 pygame.draw.line(
                     canvas,
@@ -471,6 +551,20 @@ def main():
                     losses,
                     best_times,
                     boss_previews,
+                    coins=coins,
+                )
+            elif screen == SCREEN_SHOP:
+                render.draw_shop_menu(
+                    canvas,
+                    font_menu_title,
+                    font_menu_option,
+                    font,
+                    shop_index,
+                    current_player,
+                    coins,
+                    owned_items,
+                    shop_feedback,
+                    shop_feedback_ok,
                 )
             elif screen == SCREEN_DIFFICULTY:
                 render.draw_difficulty_menu(
@@ -485,6 +579,7 @@ def main():
                     player_name=current_player,
                     wins=wins,
                     losses=losses,
+                    coins=coins,
                 )
 
         window.blit(canvas, (0, 0))
